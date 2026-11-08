@@ -27,7 +27,7 @@ Between rolls, an entry goes under `[Unreleased]` in the section matching its ch
 ### Changed
 - YAML is parsed with `yaml_serde` 0.10 instead of `serde_yaml` 0.9. `ConfigError::YamlParseError`, `SerializationError::Yaml` and `serde_yaml_val_to_c5_value` now carry `yaml_serde` types.
 - The `bootstrapper` feature uses `reqwest` 0.13 with rustls as its only feature. `BootstrapError` carries a 0.13 `reqwest::Error`.
-- `parking_lot` 0.13.
+- `parking_lot` 0.13, `base64` 0.23 and `sha2` 0.11.
 
 ### Removed
 - The unused `num-traits` and `paste` dependencies.
