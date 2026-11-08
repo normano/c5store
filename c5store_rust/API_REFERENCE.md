@@ -377,7 +377,7 @@ Registered on `C5FileValueProvider::default` under the format names `json` and `
 
 ### Conversion functions
 
-* `fn serde_yaml_val_to_c5_value(raw_value: serde_yaml::Value) -> C5DataValue`: YAML tagged values become `Null`
+* `fn serde_yaml_val_to_c5_value(raw_value: yaml_serde::Value) -> C5DataValue`: YAML tagged values become `Null`
 * `fn serde_json_val_to_c5_value(raw_value: serde_json::Value) -> C5DataValue`
 * `fn toml_value_to_c5_value(toml_value: toml::Value) -> C5DataValue` (`toml` feature): datetimes become `String`
 
@@ -385,7 +385,7 @@ Non-string map keys are stringified. Integers land in `Integer` or `UInteger` by
 
 ### SerializationError
 
-* Variants: `Json(serde_json::Error)`, `Yaml(serde_yaml::Error)`, both `#[from]`
+* Variants: `Json(serde_json::Error)`, `Yaml(yaml_serde::Error)`, both `#[from]`
 * Returned only by the deserializer functions, never by `C5Store` methods.
 
 ## 8. Telemetry

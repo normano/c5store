@@ -207,9 +207,11 @@ export C5_SERVICE__DEBUG=true
 `C5_` marks a variable as ours and is stripped. `__` separates path segments. The value is parsed into the narrowest type that fits, trying boolean, then `i64`, then `u64`, then `f64`, and falling back to a string.
 
 ```rust
-let pool_size: u64 = store.get_into("database.pool_size")?; // 200, not "200"
-let debug: bool = store.get_into("service.debug")?;         // true, not "true"
+let pool_size: u64 = store.get_into("database.poolSize")?; // 200, not "200"
+let debug: bool = store.get_into("service.debug")?;        // true, not "true"
 ```
+
+`POOL_SIZE` becomes `poolSize` because the default key case is camelCase. [Choosing the Environment Key Case](#choosing-the-environment-key-case) shows how to keep it `pool_size`.
 
 A variable whose name yields an empty path segment, such as `C5_DATABASE____HOST`, is skipped with a warning rather than failing the load.
 
