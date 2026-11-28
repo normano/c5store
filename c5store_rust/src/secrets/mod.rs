@@ -48,6 +48,12 @@ impl EciesX25519SecretDecryptor {
   }
 }
 
+impl Default for EciesX25519SecretDecryptor {
+  fn default() -> Self {
+    Self::new(EciesX25519::new())
+  }
+}
+
 impl SecretDecryptor for EciesX25519SecretDecryptor {
   fn decrypt(&self, encrypted_value: &Vec<u8>, key_bytes: &Vec<u8>) -> Result<Vec<u8>, SecretDescryptorError> {
 
