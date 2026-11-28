@@ -9,7 +9,7 @@ This crate is the reference implementation of C5Store. There are also [JavaScrip
 
 ## Status
 
-Version 0.5.2, Rust edition 2024. It needs Rust 1.88 or newer. The API is in use and still pre-1.0, so a release can still change it. [CHANGELOG.md](CHANGELOG.md) lists what each release changed.
+Version 0.6.0, Rust edition 2024. It needs Rust 1.88 or newer. The API is in use and still pre-1.0, so a release can still change it. [CHANGELOG.md](CHANGELOG.md) lists what each release changed.
 
 ## Motivation
 
