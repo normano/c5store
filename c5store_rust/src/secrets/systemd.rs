@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::{env, fs, path::PathBuf};
 
 #[cfg(feature = "secrets_systemd")]
-use curve25519_parser::parse_openssl_25519_privkey;
+use ecies_25519::parse_private_key;
 
 /// Defines the expected format of a key provided by a Systemd credential.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -63,7 +63,7 @@ pub(crate) fn load_systemd_credentials(
             match &cred_config.format {
               KeyFormat::Raw => {}
               KeyFormat::PemX25519 => {
-                match parse_openssl_25519_privkey(&key_bytes) {
+                match parse_private_key(&key_bytes) {
                   Ok(parsed_key) => {
                     key_bytes = parsed_key.to_bytes().to_vec();
                   }

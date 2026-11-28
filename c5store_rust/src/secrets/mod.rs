@@ -68,7 +68,7 @@ impl SecretDecryptor for EciesX25519SecretDecryptor {
 
         return Ok(value);
       },
-      Err(ecies_25519::Error::EncryptionFailed | ecies_25519::Error::EncryptionFailedRng) => {
+      Err(ecies_25519::Error::EncryptionFailed) => {
 
         return Err(SecretDescryptorError::EncryptionFailed);
       },
@@ -76,7 +76,7 @@ impl SecretDecryptor for EciesX25519SecretDecryptor {
 
         return Err(SecretDescryptorError::DecryptionFailed);
       },
-      Err(ecies_25519::Error::InvalidPublicKeyBytes | ecies_25519::Error::InvalidSecretKeyBytes) => {
+      Err(ecies_25519::Error::InvalidPublicKeyBytes) => {
 
         return Err(SecretDescryptorError::BadKeyPubPriv);
       },

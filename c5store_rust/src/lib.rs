@@ -30,7 +30,7 @@ use std::{env, fs};
 use c5_serde::de::C5SerdeValueDeserializer;
 use config_source::ConfigSource;
 #[cfg(feature = "secrets")]
-use curve25519_parser::parse_openssl_25519_privkey;
+use ecies_25519::parse_private_key;
 #[cfg(feature = "dotenv")]
 use dotenvy;
 use error::ConfigError;
@@ -808,7 +808,7 @@ pub fn load_secret_key_files(
     };
 
     if file_ext == "pem" {
-      match parse_openssl_25519_privkey(&key) {
+      match parse_private_key(&key) {
         Ok(parsed_key) => key = parsed_key.to_bytes().to_vec(),
         Err(e) => {
           warn!("[Secrets] Error parsing PEM key file {:?}: {}", entry_path, e);
