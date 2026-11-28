@@ -22,6 +22,18 @@ Between rolls, an entry goes under `[Unreleased]` in the section matching its ch
 
 ### Security
 
+## [0.6.0] - 2026-11-28
+
+### Added
+- `EciesX25519SecretDecryptor::default()`.
+
+### Changed
+- `ecies_25519` 0.3 and `toml` 1.
+- PEM keys are parsed by `ecies_25519`.
+
+### Removed
+- The LGPL `curve25519-parser` dependency due to concerns around publishing desktop apps with it.
+
 ## [0.5.2] - 2026-11-07
 
 ### Changed
