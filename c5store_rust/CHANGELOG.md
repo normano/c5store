@@ -29,6 +29,8 @@ Between rolls, an entry goes under `[Unreleased]` in the section matching its ch
 ### Removed
 
 ### Fixed
+- A secret written again with the same ciphertext, such as on a provider refresh, read as `Null`. It now decrypts to the same value and notifies nothing.
+- A changed secret notified its encrypted map. It now notifies the decrypted value.
 
 ### Security
 - An environment variable under `secret_key_env_prefix`, `C5_SECRETKEY_<NAME>` by default, is no longer also read as configuration. Its key was stored as the value of `secretkey_<name>`, where anything reading the store could see it.

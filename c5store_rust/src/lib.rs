@@ -832,9 +832,9 @@ pub fn create_c5store(
       let change_notifier = change_notifier_clone.clone();
 
       Arc::new(move |key: &str, value: C5DataValue| {
-        let old_value = data_store._set_data_internal(key, value.clone(), source.clone());
-        if old_value.as_ref() != Some(&value) {
-          change_notifier.notify_changed(key, old_value, value);
+        let (old_value, stored) = data_store._set_data_internal(key, value, source.clone());
+        if old_value.as_ref() != Some(&stored) {
+          change_notifier.notify_changed(key, old_value, stored);
         }
       }) as Arc<SetDataFn>
     })

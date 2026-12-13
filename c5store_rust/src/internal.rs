@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use maplit::hashmap;
 use multimap::MultiMap;
-use parking_lot::{RwLock, RwLockReadGuard, RwLockUpgradableReadGuard};
+use parking_lot::{RwLock, RwLockReadGuard};
 #[cfg(feature = "secrets")]
 use sha2::{Digest, Sha256};
 
@@ -40,7 +40,8 @@ pub(crate) struct C5DataStore {
   _stats_recorder: Arc<dyn StatsRecorder>,
   _secret_key_path_segment: String,
   _secret_key_store: Arc<SecretKeyStore>,
-  _value_hash_cache: Arc<RwLock<HashMap<String, Vec<u8>>>>,
+  /// The hash of each key's last decrypted secret and its plaintext.
+  _value_hash_cache: Arc<RwLock<HashMap<String, (Vec<u8>, Vec<u8>)>>>,
   _data: Arc<RwLock<SkipMap<NatLexOrderedString, (C5DataValue, ConfigSource)>>>,
   /// Each source's own value for a key, oldest write first. `_data` holds the last one.
   _held: Arc<RwLock<BTreeMap<String, Vec<(ConfigSource, C5DataValue)>>>>,
@@ -108,7 +109,7 @@ impl C5DataStore {
 
   pub fn set_data(&self, key: &str, value: C5DataValue) -> Option<C5DataValue> {
     let source = ConfigSource::Provider("UnknownProvider".to_string());
-    self._set_data_internal(key, value, source)
+    self._set_data_internal(key, value, source).0
   }
 
   /// Recursively traverses a `C5DataValue` and decrypts any secrets found in-place.
@@ -143,12 +144,13 @@ impl C5DataStore {
     }
   }
 
+  /// Returns the value the key read before and the value it now holds, secrets decrypted.
   pub(crate) fn _set_data_internal(
     &self,
     key: &str,
     mut value: C5DataValue,
     source: ConfigSource,
-  ) -> Option<C5DataValue> {
+  ) -> (Option<C5DataValue>, C5DataValue) {
     self._stats_recorder.record_counter_increment(
       hashmap! { "group".to_string() => TagValue::String("c5store".to_string()), },
       "set_attempts".to_string(),
@@ -161,11 +163,12 @@ impl C5DataStore {
     holders.retain(|(holder, _)| holder != &source);
     holders.push((source.clone(), value.clone()));
 
-    return self
+    let old_value = self
       ._data
       .write()
-      .insert(NatLexOrderedString::from(key), (value, source))
+      .insert(NatLexOrderedString::from(key), (value.clone(), source))
       .map(|(old_value, _old_source)| old_value);
+    (old_value, value)
   }
 
   /// The keys `source` holds at `key_path` or below.
@@ -264,15 +267,10 @@ impl C5DataStore {
 
     let hash_value = _calc_hash_value(&algo, &secret_key_name, &encoded_data)?;
 
-    let value_hash_cache_rlock = self._value_hash_cache.upgradable_read();
-    if value_hash_cache_rlock.contains_key(key_path) {
-      let existing_hash_value = value_hash_cache_rlock.get(key_path).unwrap();
-
-      if existing_hash_value == &hash_value {
-        return None;
+    if let Some((cached_hash, plaintext)) = self._value_hash_cache.read().get(key_path) {
+      if cached_hash == &hash_value {
+        return Some(plaintext.clone());
       }
-    } else {
-      RwLockUpgradableReadGuard::upgrade(value_hash_cache_rlock).insert(key_path.to_string(), hash_value);
     }
 
     self._stats_recorder.record_counter_increment(
@@ -310,7 +308,12 @@ impl C5DataStore {
       return None;
     }
 
-    return Some(decrypted_val_result.unwrap());
+    let plaintext = decrypted_val_result.unwrap();
+    self
+      ._value_hash_cache
+      .write()
+      .insert(key_path.to_string(), (hash_value, plaintext.clone()));
+    return Some(plaintext);
   }
 
   /// Check if the exact key exists
