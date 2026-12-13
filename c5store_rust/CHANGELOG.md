@@ -14,8 +14,11 @@ Between rolls, an entry goes under `[Unreleased]` in the section matching its ch
 - `C5FileValueProvider` reads glob entries in `paths` (`"static/*.yaml"`), every match in sorted order. A glob that is absolute or holds `..` is refused with `ProviderSchemaError::GlobOutsideBase`.
 - `format: auto` picks each file's format from its extension.
 - `C5FileValueProvider::default` registers the `toml` deserializer with the `toml` feature.
+- `C5StoreMgr::reload(name)` reads a provider again now.
+- A provider read removes the keys the provider wrote before and did not write this time. `C5StoreRoot::subscribe_removed` hears each removal (`RemovalListener`). A read whose provider called `HydrateContext::report_failure` removes nothing.
 
 ### Changed
+- `HydrateContext` has a private failure flag. Build it with `HydrateContext::new(logger)` in place of a struct literal.
 
 ### Deprecated
 

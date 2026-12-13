@@ -20,6 +20,7 @@ A unified store for configuration and secrets, merging files, environment variab
 * [4. Change Notification](#4-change-notification)
   * [ChangeListener](#changelistener)
   * [DetailedChangeListener](#detailedchangelistener)
+  * [RemovalListener](#removallistener)
 * [5. Value Providers](#5-value-providers)
   * [C5StoreMgr](#c5storemgr)
   * [C5ValueProvider](#c5valueprovider)
@@ -133,6 +134,7 @@ The root view. `Clone`; clones share the same underlying data.
 
 * Created only by `create_c5store`.
 * Implements `C5Store` with absolute key paths.
+* `fn subscribe_removed(&self, key_path: &str, listener: Box<RemovalListener>)`: listens for keys removed at `key_path` or below. Change listeners are not told of removals.
 
 ### C5StoreBranch
 
@@ -191,6 +193,12 @@ Listeners registered at a key fire for changes at that key and at any descendant
 * `type DetailedChangeListener = dyn Fn(&str, &str, &C5DataValue, Option<&C5DataValue>) -> () + Send + Sync`
 * Arguments: subscribed key path, key that actually changed, new value, previous value. The previous value is `None` when the key did not exist before.
 
+### RemovalListener
+
+* `type RemovalListener = dyn Fn(&str, &str, &C5DataValue) -> () + Send + Sync`
+* Arguments: subscribed key path, key that was removed, the value it held.
+* Registered with `C5StoreRoot::subscribe_removed`. Fires for the removed key and each of its ancestors, debounced with the change notifications.
+
 ## 5. Value Providers
 
 ### C5StoreMgr
@@ -199,7 +207,11 @@ Owns registered providers and their refresh threads. Returned by `create_c5store
 
 * `fn set_value_provider<P: C5ValueProvider + 'static>(&mut self, name: &str, provider: P, refresh_period_sec: u64)`
 
+* `fn reload(&mut self, name: &str)`: reads provider `name` again now, whether or not it has a timer. An unknown name does nothing.
+
 `name` must match the `.provider` value in the config section. Registration hydrates the provider once immediately. `refresh_period_sec` of `0` registers no timer. Dropping the manager stops every timer.
+
+Every read removes the keys the provider wrote before and did not write this time. That covers the read at registration, each timer read and `reload`. Removal listeners hear each removal. A read in which the provider called `HydrateContext::report_failure` removes nothing, so a file caught half-written keeps its keys. Nothing is held between reads: each key's source is stored beside its value, and the keys one read wrote are kept only until that read ends.
 
 ### C5ValueProvider
 
@@ -261,14 +273,15 @@ What a `paths` entry's variables resolve against. A struct rather than a map, so
 
 One file a section names, after its variables resolved.
 
-* `path: String`, `templated: bool`
+* `path: String`, `templated: bool`, `glob: bool`
 * `templated` decides what a missing file means: `false` ends the boot, `true` is skipped
+* `glob` is set when the path holds `*`, `?` or `[`. A glob that matches nothing is skipped
 
 ### ProviderSchemaError
 
 Why a provider section could not be read. Every variant names the section's key path, since a section is assembled from every config file that mentions it and the offending key is often not in the file being edited.
 
-* Variants: `Missing { key_path, key }`, `NotAString { key_path, key }`, `PathAndPaths { key_path }`, `NoPath { key_path }`, `PathsNotStrings { key_path }`, `PathsEmpty { key_path }`, `UnknownVariable { key_path, variable }`, `NoVariables { key_path }`, `NotOnePathSegment { key_path, variable, value }`
+* Variants: `Missing { key_path, key }`, `NotAString { key_path, key }`, `PathAndPaths { key_path }`, `NoPath { key_path }`, `PathsNotStrings { key_path }`, `PathsEmpty { key_path }`, `UnknownVariable { key_path, variable }`, `NoVariables { key_path }`, `NotOnePathSegment { key_path, variable, value }`, `GlobOutsideBase { key_path, pattern }`
 * Implements `std::error::Error` and `Display`
 
 ### HydrateContext
@@ -276,6 +289,8 @@ Why a provider section could not be read. Every variant names the section's key 
 Passed to `hydrate`.
 
 * `logger: Arc<dyn Logger>`
+* `fn new(logger: Arc<dyn Logger>) -> HydrateContext`
+* `fn report_failure(&self)`: something the provider should have read could not be read or parsed. The read then removes none of the provider's earlier keys.
 * `fn push_value_to_data_store(set_data_fn: &SetDataFn, key: &str, value: C5DataValue)`: associated function, not a method. Flattens a `Map` to one `set_data_fn` call per leaf; passes anything else through unchanged.
 
 ### SetDataFn

@@ -302,7 +302,7 @@ impl C5FileValueProvider {
 
   /// Panics on a missing literal entry or an unresolvable path; `hydrate` runs at registration, so this fails the boot.
   /// The files `entry` names: one for a path, every match in sorted order for a glob.
-  fn files(&self, key_path: &str, entry: &PathEntry) -> Vec<PathBuf> {
+  fn files(&self, key_path: &str, entry: &PathEntry, context: &HydrateContext) -> Vec<PathBuf> {
     if !entry.glob {
       return self.resolve(key_path, entry).into_iter().collect();
     }
@@ -313,6 +313,7 @@ impl C5FileValueProvider {
           Ok(path) => Some(path),
           Err(e) => {
             log::warn!("[PROVIDER] `{key_path}` cannot read a match of `{}`: {e}", entry.path);
+            context.report_failure();
             None
           }
         })
@@ -320,6 +321,7 @@ impl C5FileValueProvider {
         .collect(),
       Err(e) => {
         log::error!("[PROVIDER] `{key_path}` has the pattern `{}`, which is not a glob: {e}", entry.path);
+        context.report_failure();
         Vec::new()
       }
     };
@@ -396,7 +398,7 @@ impl C5ValueProvider for C5FileValueProvider {
 
   fn hydrate(&self, set_data_fn: &SetDataFn, _force: bool, context: &HydrateContext) {
     for (key_path, vp_schema) in self._key_data_map.iter() {
-      for file_path in vp_schema.paths.iter().flat_map(|entry| self.files(key_path, entry)) {
+      for file_path in vp_schema.paths.iter().flat_map(|entry| self.files(key_path, entry, context)) {
         let format = if &*vp_schema.format == "auto" {
           match file_path.extension().and_then(|e| e.to_str()) {
             Some("yaml" | "yml") => "yaml",
@@ -425,6 +427,7 @@ impl C5ValueProvider for C5FileValueProvider {
               )
               .as_str(),
             );
+            context.report_failure();
             continue;
           }
 
@@ -444,6 +447,7 @@ impl C5ValueProvider for C5FileValueProvider {
                 ),
                 None,
               );
+              context.report_failure();
               continue;
             }
           };
@@ -566,9 +570,7 @@ mod tests {
     provider.hydrate(
       &*set_data_fn,
       false,
-      &crate::HydrateContext {
-        logger: std::sync::Arc::new(crate::ConsoleLogger {}),
-      },
+      &crate::HydrateContext::new(std::sync::Arc::new(crate::ConsoleLogger {})),
     );
   }
 
@@ -661,9 +663,7 @@ mod tests {
     provider.hydrate(
       &*set_data_fn,
       false,
-      &crate::HydrateContext {
-        logger: std::sync::Arc::new(crate::ConsoleLogger {}),
-      },
+      &crate::HydrateContext::new(std::sync::Arc::new(crate::ConsoleLogger {})),
     );
     let seen = seen.lock();
     assert!(
@@ -680,9 +680,7 @@ mod tests {
     provider.hydrate(
       &*set_data_fn,
       false,
-      &crate::HydrateContext {
-        logger: std::sync::Arc::new(crate::ConsoleLogger {}),
-      },
+      &crate::HydrateContext::new(std::sync::Arc::new(crate::ConsoleLogger {})),
     );
     let out = seen.lock().clone();
     out

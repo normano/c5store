@@ -573,6 +573,21 @@ staticRoutes:
 
 Each package or deploy tool drops its own file into the folder. No file has to repeat another's keys. Maps from several files merge key by key. A list is one value, so the last file's list wins. A glob that matches nothing is skipped. A glob may not be absolute or hold `..`, so it stays under the base path.
 
+### Reload a provider and hear what it removed
+
+`reload` reads a provider again now, without waiting for its timer. A read removes the keys the provider wrote before and did not write this time, such as everything a deleted file in a glob provided. Removals reach removal listeners, not change listeners:
+
+```rust
+store.subscribe_removed("staticRoutes", Box::new(|_, removed_key, old_value| {
+  log::info!("{removed_key} removed, was {old_value:?}");
+}));
+
+std::fs::remove_file("config/static/megam-home1.yaml")?;
+mgr.reload("resources");
+```
+
+A read that cannot read or parse one of its files removes nothing, so a file caught half-written keeps its keys until a later read succeeds. A provider of your own reports that with `context.report_failure()` inside `hydrate`.
+
 ### A section as a ladder of its own
 
 Write `paths` instead of `path` to read several files in order, each one's keys landing over the last. An entry may name the environment, so one section carries the whole ladder:

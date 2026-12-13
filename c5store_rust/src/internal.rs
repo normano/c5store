@@ -15,7 +15,7 @@ use crate::secrets::SecretKeyStore;
 use crate::secrets_dummy::SecretKeyStore;
 use crate::telemetry::{Logger, StatsRecorder, TagValue};
 use crate::value::C5DataValue;
-use crate::{ChangeListener, DetailedChangeListener};
+use crate::{ChangeListener, DetailedChangeListener, RemovalListener};
 use natlex_sort::NatLexOrderedString;
 use xskiplist::SkipMap;
 
@@ -151,6 +151,21 @@ impl C5DataStore {
       .write()
       .insert(NatLexOrderedString::from(key), (value, source))
       .map(|(old_value, _old_source)| old_value);
+  }
+
+  /// Every key `source` wrote.
+  pub(crate) fn keys_from_source(&self, source: &ConfigSource) -> Vec<String> {
+    self
+      ._data
+      .read()
+      .iter()
+      .filter(|(_, (_, key_source))| key_source == source)
+      .map(|(key, _)| key.0.clone())
+      .collect()
+  }
+
+  pub(crate) fn remove_data(&self, key: &str) -> Option<C5DataValue> {
+    self._data.write().remove(&NatLexOrderedString::from(key)).map(|(value, _)| value)
   }
 
   pub fn get_source_info(&self, key: &str) -> Option<ConfigSource> {
@@ -398,6 +413,7 @@ impl C5DataStore {
 pub(crate) struct C5StoreSubscriptions {
   _simple_listeners: Arc<RwLock<MultiMap<String, Box<ChangeListener>>>>,
   _detailed_listeners: Arc<RwLock<MultiMap<String, Box<DetailedChangeListener>>>>,
+  _removal_listeners: Arc<RwLock<MultiMap<String, Box<RemovalListener>>>>,
 }
 
 impl C5StoreSubscriptions {
@@ -405,6 +421,7 @@ impl C5StoreSubscriptions {
     return C5StoreSubscriptions {
       _simple_listeners: Arc::new(RwLock::new(MultiMap::new())),
       _detailed_listeners: Arc::new(RwLock::new(MultiMap::new())),
+      _removal_listeners: Arc::new(RwLock::new(MultiMap::new())),
     };
   }
 }
@@ -416,6 +433,18 @@ impl C5StoreSubscriptions {
 
   pub fn add_detailed(&self, key_path: &str, listener: Box<DetailedChangeListener>) {
     self._detailed_listeners.write().insert(key_path.to_string(), listener);
+  }
+
+  pub fn add_removed(&self, key_path: &str, listener: Box<RemovalListener>) {
+    self._removal_listeners.write().insert(key_path.to_string(), listener);
+  }
+
+  pub fn notify_removed(&self, notify_key_path: &str, removed_key_path: &str, old_value: &C5DataValue) {
+    if let Some(listeners) = self._removal_listeners.read().get_vec(notify_key_path) {
+      for listener in listeners {
+        listener(notify_key_path, removed_key_path, old_value);
+      }
+    }
   }
 
   pub fn notify_value_change(

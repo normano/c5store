@@ -58,9 +58,27 @@ use crate::value::C5DataValue;
 
 pub struct HydrateContext {
   pub logger: Arc<dyn Logger>,
+  failed: std::sync::atomic::AtomicBool,
 }
 
 impl HydrateContext {
+  pub fn new(logger: Arc<dyn Logger>) -> HydrateContext {
+    HydrateContext {
+      logger,
+      failed: std::sync::atomic::AtomicBool::new(false),
+    }
+  }
+
+  /// A provider calls this when something it should have read could not be read or parsed.
+  /// The keys it wrote earlier are then kept rather than removed for missing from this read.
+  pub fn report_failure(&self) {
+    self.failed.store(true, std::sync::atomic::Ordering::Relaxed);
+  }
+
+  pub(crate) fn failed(&self) -> bool {
+    self.failed.load(std::sync::atomic::Ordering::Relaxed)
+  }
+
   pub fn push_value_to_data_store(set_data_fn: &SetDataFn, key: &str, value: C5DataValue) {
     match value {
       C5DataValue::Map(mut value) => {
@@ -95,15 +113,17 @@ impl HydrateContext {
 pub type ChangeListener = dyn Fn(&str, &str, &C5DataValue) -> () + Send + Sync;
 // params: notify key path, key path, new value, old value (Option)
 pub type DetailedChangeListener = dyn Fn(&str, &str, &C5DataValue, Option<&C5DataValue>) -> () + Send + Sync;
+// params: notify key path, removed key path, the value it held
+pub type RemovalListener = dyn Fn(&str, &str, &C5DataValue) -> () + Send + Sync;
 pub type SetDataFn = dyn Fn(&str, C5DataValue) + Send + Sync;
 
 /// Builds a `SetDataFn` that tags every write it makes with one `ConfigSource`.
 pub(crate) type SetDataFnFactory = dyn Fn(ConfigSource) -> Arc<SetDataFn> + Send + Sync;
 
-/// Define a struct to hold pending change info
+/// A change waiting out the debounce. `new_value` is `None` for a removed key.
 struct PendingChange {
   old_value: Option<C5DataValue>,
-  new_value: C5DataValue,
+  new_value: Option<C5DataValue>,
 }
 
 struct ChangeNotifier {
@@ -143,7 +163,27 @@ impl ChangeNotifier {
     self
       .pending_changes
       .lock()
-      .insert(key.to_string(), PendingChange { old_value, new_value });
+      .insert(key.to_string(), PendingChange { old_value, new_value: Some(new_value) });
+    drop(debounce_job_lock);
+    self.schedule();
+  }
+
+  /// Queues the removal of `key`, which held `old_value`.
+  pub fn notify_removed(&self, key: &str, old_value: C5DataValue) {
+    let debounce_job_lock = self.debounce_job_handle.lock();
+    self.pending_changes.lock().insert(
+      key.to_string(),
+      PendingChange {
+        old_value: Some(old_value),
+        new_value: None,
+      },
+    );
+    drop(debounce_job_lock);
+    self.schedule();
+  }
+
+  fn schedule(&self) {
+    let debounce_job_lock = self.debounce_job_handle.lock();
 
     let should_schedule = debounce_job_lock.borrow().is_none();
     if should_schedule {
@@ -181,12 +221,13 @@ impl ChangeNotifier {
           for (changed_key, notify_paths) in notifications_to_send.iter() {
             if let Some(change_detail) = changes_to_process.get(changed_key) {
               for notify_path in notify_paths {
-                subscriptions.notify_value_change(
-                  notify_path,
-                  changed_key,
-                  &change_detail.new_value,
-                  change_detail.old_value.as_ref(),
-                );
+                match (&change_detail.new_value, &change_detail.old_value) {
+                  (Some(new_value), old_value) => {
+                    subscriptions.notify_value_change(notify_path, changed_key, new_value, old_value.as_ref())
+                  }
+                  (None, Some(old_value)) => subscriptions.notify_removed(notify_path, changed_key, old_value),
+                  (None, None) => {}
+                }
               }
             }
           }
@@ -246,6 +287,12 @@ impl C5StoreRoot {
       _data_store: c5data_store,
       _subscriptions: subscriptions,
     };
+  }
+
+  /// Listens for keys removed at `key_path` or below, such as a provider's keys
+  /// that a reload no longer finds. Change subscribers are not told of removals.
+  pub fn subscribe_removed(&self, key_path: &str, listener: Box<RemovalListener>) {
+    self._subscriptions.add_removed(key_path, listener);
   }
 }
 
@@ -522,10 +569,6 @@ impl C5StoreMgr {
   ) where
     ValueProvider: 'static + C5ValueProvider,
   {
-    let hydrate_context = HydrateContext {
-      logger: self._logger.clone(),
-    };
-
     let provided_data_option = self._provided_data.get_vec(name);
 
     if provided_data_option.is_none() {
@@ -541,7 +584,14 @@ impl C5StoreMgr {
 
     let set_data_fn = (self._set_data_fn_factory)(ConfigSource::Provider(name.to_string()));
 
-    value_provider.hydrate(&*set_data_fn, true, &hydrate_context);
+    hydrate_tracked(
+      &value_provider,
+      name,
+      &set_data_fn,
+      &self._data_store,
+      &self._change_notifier,
+      &self._logger,
+    );
 
     self
       ._value_providers
@@ -555,13 +605,16 @@ impl C5StoreMgr {
       let value_providers_clone = self._value_providers.clone();
       let set_data_fn = set_data_fn.clone();
       let name_clone = name.to_string();
+      let data_store = self._data_store.clone();
+      let change_notifier = self._change_notifier.clone();
+      let logger = self._logger.clone();
       let job = move || {
         let value_providers = value_providers_clone.clone();
         let value_providers_lock = value_providers.lock();
         let value_provider_result = value_providers_lock.get(&name_clone);
 
         if let Some(value_provider) = value_provider_result {
-          value_provider.hydrate(&*set_data_fn, true, &hydrate_context);
+          hydrate_tracked(&**value_provider, &name_clone, &set_data_fn, &data_store, &change_notifier, &logger);
         }
       };
 
@@ -572,6 +625,62 @@ impl C5StoreMgr {
       );
 
       self._scheduled_provider_job_handles.push(job_handle);
+    }
+  }
+}
+
+impl C5StoreMgr {
+  /// Reads provider `name` again now, whether or not it has a refresh timer.
+  pub fn reload(&mut self, name: &str) {
+    let set_data_fn = (self._set_data_fn_factory)(ConfigSource::Provider(name.to_string()));
+    if let Some(value_provider) = self._value_providers.lock().get(name) {
+      hydrate_tracked(
+        &**value_provider,
+        name,
+        &set_data_fn,
+        &self._data_store,
+        &self._change_notifier,
+        &self._logger,
+      );
+    }
+  }
+}
+
+/// Hydrates `provider`, then removes the keys it wrote before and did not write this time,
+/// unless the provider reported a failure. Only the keys this pass wrote are held, and only
+/// until it ends.
+fn hydrate_tracked(
+  provider: &dyn C5ValueProvider,
+  name: &str,
+  set_data_fn: &Arc<SetDataFn>,
+  data_store: &C5StoreRoot,
+  change_notifier: &ChangeNotifier,
+  logger: &Arc<dyn Logger>,
+) {
+  let written = Arc::new(Mutex::new(std::collections::HashSet::<String>::new()));
+  let recording: Box<SetDataFn> = {
+    let written = written.clone();
+    let set_data_fn = set_data_fn.clone();
+    Box::new(move |key: &str, value: C5DataValue| {
+      written.lock().insert(key.to_string());
+      set_data_fn(key, value);
+    })
+  };
+  let context = HydrateContext::new(logger.clone());
+  provider.hydrate(&*recording, true, &context);
+  drop(recording);
+  if context.failed() {
+    logger.warn(&format!("{} value provider reported a failure; keys it no longer provides are kept", name));
+    return;
+  }
+  let written = std::mem::take(&mut *written.lock());
+  let source = ConfigSource::Provider(name.to_string());
+  for key in data_store._data_store.keys_from_source(&source) {
+    if written.contains(&key) {
+      continue;
+    }
+    if let Some(old_value) = data_store._data_store.remove_data(&key) {
+      change_notifier.notify_removed(&key, old_value);
     }
   }
 }
