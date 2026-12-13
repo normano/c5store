@@ -105,11 +105,14 @@ impl Default for C5StoreOptions {
 /// with "C5_" using "__" as a separator (e.g., C5_DATABASE__HOST becomes database.host).
 ///
 /// Order of precedence: Environment Variables > Last File Read > First File Read.
+///
+/// A variable starting `key_env_prefix`, the secret key prefix, holds a key and is never read as configuration.
 pub(crate) fn read_config_data(
   config_file_paths: &[PathBuf],
   data_store: &C5DataStore,
   provided_data: &mut MultiMap<String, C5DataValue>,
   env_case: Case,
+  key_env_prefix: Option<&str>,
 ) -> Result<(), ConfigError> {
   let mut file_config_merged: HashMap<String, C5DataValue> = HashMap::new(); // Holds NESTED structure from files
   let mut files_to_process: Vec<PathBuf> = Vec::new();
@@ -214,6 +217,9 @@ pub(crate) fn read_config_data(
   let mut env_source_flat_map: HashMap<String, ConfigSource> = HashMap::new(); // Tracks flat sources for env vars
 
   for (env_key_name, value_str) in env::vars() {
+    if key_env_prefix.is_some_and(|prefix| env_key_name.starts_with(prefix)) {
+      continue;
+    }
     if env_key_name.starts_with(PREFIX) {
       let trimmed_key = env_key_name.trim_start_matches(PREFIX);
 

@@ -852,7 +852,11 @@ pub fn create_c5store(
 
   let mut provided_data: MultiMap<String, C5DataValue> = MultiMap::new();
 
-  read_config_data(&config_file_paths, &data_store, &mut provided_data, options.env_case)?;
+  #[cfg(feature = "secrets")]
+  let key_env_prefix = Some(options.secret_opts.secret_key_env_prefix.clone().unwrap_or_else(|| "C5_SECRETKEY_".to_owned()));
+  #[cfg(not(feature = "secrets"))]
+  let key_env_prefix: Option<String> = None;
+  read_config_data(&config_file_paths, &data_store, &mut provided_data, options.env_case, key_env_prefix.as_deref())?;
 
   let c5store_mgr = C5StoreMgr::new(
     root.clone(),

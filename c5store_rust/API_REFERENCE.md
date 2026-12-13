@@ -332,7 +332,7 @@ Part of `C5StoreOptions`. Implements `Default`. Under `#[cfg(not(feature = "secr
 * `secret_keys_path: Option<PathBuf>` (default `None`): directory of key files
 * `secret_key_store_configure_fn: Option<Box<dyn FnMut(&mut SecretKeyStore)>>` (default `None`): runs before any key loading, and is where decryptors get registered
 * `load_secret_keys_from_env: bool` (default `false`)
-* `secret_key_env_prefix: Option<String>` (default `Some("C5_SECRETKEY_")`): values must be base64; the name after the prefix is **lowercased** to form the key name
+* `secret_key_env_prefix: Option<String>` (default `Some("C5_SECRETKEY_")`): values must be base64; the name after the prefix is **lowercased** to form the key name. A variable under this prefix is never read as configuration, whether or not keys load from the environment
 * `load_credentials_from_systemd: Vec<SystemdCredential>` (default empty): **accepted and silently ignored without the `secrets_systemd` feature**
 
 No decryptor is registered by default. A config using `base64` or `ecies_x25519` without a `secret_key_store_configure_fn` that registers it decrypts to `Null`.

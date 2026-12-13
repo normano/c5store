@@ -27,6 +27,7 @@ Between rolls, an entry goes under `[Unreleased]` in the section matching its ch
 ### Fixed
 
 ### Security
+- An environment variable under `secret_key_env_prefix`, `C5_SECRETKEY_<NAME>` by default, is no longer also read as configuration. Its key was stored as the value of `secretkey_<name>`, where anything reading the store could see it.
 
 ## [0.6.0] - 2026-11-28
 

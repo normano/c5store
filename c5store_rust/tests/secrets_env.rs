@@ -100,3 +100,22 @@ fn a_value_that_is_not_base64_is_skipped_without_failing_the_load() {
 
   assert!(result.is_ok());
 }
+
+#[test]
+#[serial]
+fn a_key_variable_is_not_read_as_configuration() {
+  let dir = TempDir::new().unwrap();
+  let path = write_config(&dir);
+
+  unsafe {
+    env::set_var("C5_TESTKEY_KEY1", "ZHVtbXk=");
+  }
+  let (store, _mgr) = create_c5store(vec![path], Some(options_loading_keys_from_env())).unwrap();
+  unsafe {
+    env::remove_var("C5_TESTKEY_KEY1");
+  }
+
+  assert_eq!(store.get("a_secret"), Some(C5DataValue::Bytes("abcd".as_bytes().to_vec())));
+  let keys = store.key_paths_with_prefix(None);
+  assert!(keys.iter().all(|key| !key.to_lowercase().starts_with("testkey")), "{keys:?}");
+}
