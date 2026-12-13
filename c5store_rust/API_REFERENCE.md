@@ -254,7 +254,7 @@ An entry holding `*`, `?` or `[` is a glob, matched under the base path after it
 
 Two rules keep a template from becoming an arbitrary read. The variable set is closed, so a section cannot name a process environment variable that c5store did not intend to expose. And each substituted value must be a single path segment: empty, `.`, `..`, `/` and `\` are refused, which is what stops a variable reaching outside the config directory. A section naming a variable with no `LadderVars` set is refused rather than read as a literal.
 
-A file a section names and does not have is a deployment error rather than an empty section. `hydrate` runs at registration, so every path failure **panics** at boot. Each message names the section's key path and the path as written, since neither is recoverable from an `io::Error` alone. The cases are a path that does not exist, one that cannot be resolved and one that exists but cannot be read.
+A file a section names and does not have is a deployment error rather than an empty section. Every path failure in the read at registration **panics**, so it fails the boot. On every later read it is logged at error and the section keeps its values. Each message names the section's key path and the path as written, since neither is recoverable from an `io::Error` alone. The cases are a path that does not exist, one that cannot be resolved and one that exists but cannot be read.
 
 * A `format` naming an unregistered deserializer logs a warning and skips only that section, which is the one file-shaped failure that is not fatal.
 

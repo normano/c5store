@@ -141,3 +141,56 @@ fn a_section_that_cannot_be_parsed_does_not_stop_another_section_removing_a_dele
   assert_eq!(store.get("routes.x"), Some(C5DataValue::UInteger(1)));
   assert_eq!(store.get("hosts.name"), Some(C5DataValue::String("one".to_string())));
 }
+
+fn literal_dir(body: &str) -> (TempDir, C5StoreOptions) {
+  let dir = TempDir::new().unwrap();
+  fs::write(
+    dir.path().join("config.yaml"),
+    "settings:\n  .provider: files\n  path: settings.yaml\n  format: yaml\n",
+  )
+  .unwrap();
+  fs::write(dir.path().join("settings.yaml"), body).unwrap();
+  let mut options = C5StoreOptions::default();
+  options.change_delay_period = Some(DEBOUNCE_MS);
+  (dir, options)
+}
+
+#[test]
+fn a_reload_after_a_named_file_was_deleted_keeps_its_values() {
+  let (dir, options) = literal_dir("level: 3\n");
+  let (store, mut mgr) = create_c5store(vec![dir.path().join("config.yaml")], Some(options)).unwrap();
+  mgr.set_value_provider("files", C5FileValueProvider::default(dir.path().to_str().unwrap()), 0);
+
+  fs::remove_file(dir.path().join("settings.yaml")).unwrap();
+  mgr.reload("files");
+  assert_eq!(store.get("settings.level"), Some(C5DataValue::UInteger(3)));
+}
+
+#[test]
+fn a_reload_of_a_file_that_cannot_be_read_keeps_its_values() {
+  use std::os::unix::fs::PermissionsExt;
+  let (dir, options) = routes_dir(&[("a.yaml", "x: 1\n")]);
+  let (store, mut mgr) = create_c5store(vec![dir.path().join("config.yaml")], Some(options)).unwrap();
+  mgr.set_value_provider("files", C5FileValueProvider::default(dir.path().to_str().unwrap()), 0);
+
+  let file = dir.path().join("static/a.yaml");
+  fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+  mgr.reload("files");
+  fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+  assert_eq!(store.get("routes.x"), Some(C5DataValue::UInteger(1)));
+}
+
+#[test]
+fn a_refresh_timer_keeps_reading_after_a_named_file_went_missing() {
+  let (dir, options) = literal_dir("level: 3\n");
+  let (store, mut mgr) = create_c5store(vec![dir.path().join("config.yaml")], Some(options)).unwrap();
+  mgr.set_value_provider("files", C5FileValueProvider::default(dir.path().to_str().unwrap()), 1);
+
+  fs::remove_file(dir.path().join("settings.yaml")).unwrap();
+  std::thread::sleep(Duration::from_millis(1_500));
+  assert_eq!(store.get("settings.level"), Some(C5DataValue::UInteger(3)));
+
+  fs::write(dir.path().join("settings.yaml"), "level: 4\n").unwrap();
+  std::thread::sleep(Duration::from_millis(2_000));
+  assert_eq!(store.get("settings.level"), Some(C5DataValue::UInteger(4)));
+}

@@ -558,7 +558,7 @@ The third argument is the refresh interval in seconds; `0` registers the provide
 
 `C5FileValueProvider::default` arrives with `json` and `yaml` deserializers registered, plus `toml` with the `toml` feature. The `format` key selects one. `C5FileValueProvider::new` registers none, so `format: yaml` will not resolve there. Without a `format` the file content is stored as raw bytes. A `format` naming a deserializer that is not registered logs a warning and skips that entry.
 
-Each path is resolved against the base path given to the constructor unless it is already absolute. A file a section names and does not have **panics** at registration, whether the path was relative or absolute, because an application running on a silently empty section is worse than one that does not start. The message names the section and the path as written, so an operator with five config files and several provider sections knows which one to fix.
+Each path is resolved against the base path given to the constructor unless it is already absolute. A file a section names and does not have **panics** at registration, whether the path was relative or absolute, because an application running on a silently empty section is worse than one that does not start. The message names the section and the path as written, so an operator with five config files and several provider sections knows which one to fix. On a later read, by the refresh timer or `reload`, a file that is gone or cannot be read is logged at error and its section keeps the values it had.
 
 ### A folder of files
 

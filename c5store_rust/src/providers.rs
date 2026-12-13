@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use thiserror::Error;
 
@@ -273,6 +274,9 @@ pub struct C5FileValueProvider {
   _deserializer: HashMap<String, Box<C5ValueDeserializer>>,
   /// Absent, a templated entry is refused rather than read as a literal.
   _vars: Option<LadderVars>,
+  /// Set once the read at registration finished. A file that cannot be found or read panics
+  /// that first read and only fails its section on every later one.
+  _read_once: AtomicBool,
 }
 
 impl C5FileValueProvider {
@@ -282,6 +286,7 @@ impl C5FileValueProvider {
       _key_data_map: HashMap::new(),
       _deserializer: HashMap::new(),
       _vars: None,
+      _read_once: AtomicBool::new(false),
     };
   }
 
@@ -312,11 +317,26 @@ impl C5FileValueProvider {
       .insert(format_name.to_string(), Box::from(deserializer));
   }
 
-  /// Panics on a missing literal entry or an unresolvable path; `hydrate` runs at registration, so this fails the boot.
+  /// At registration this panics, so a file the config needs and cannot have fails the boot.
+  /// On a later read it logs the problem and marks the section failed, keeping its values.
+  fn refuse(&self, message: String, failed: &mut bool) {
+    if !self._read_once.load(Ordering::Acquire) {
+      panic!("{message}");
+    }
+    log::error!("{message}");
+    *failed = true;
+  }
+
   /// The files `entry` names: one for a path, every match in sorted order for a glob.
   fn files(&self, key_path: &str, entry: &PathEntry, failed: &mut bool) -> Vec<PathBuf> {
     if !entry.glob {
-      return self.resolve(key_path, entry).into_iter().collect();
+      return match self.resolve(key_path, entry) {
+        Ok(found) => found.into_iter().collect(),
+        Err(message) => {
+          self.refuse(message, failed);
+          Vec::new()
+        }
+      };
     }
     let pattern = format!("{}/{}", glob::Pattern::escape(&self._base_dir_path), entry.path);
     let mut matched: Vec<PathBuf> = match glob::glob(&pattern) {
@@ -344,7 +364,7 @@ impl C5FileValueProvider {
     matched
   }
 
-  fn resolve(&self, key_path: &str, entry: &PathEntry) -> Option<PathBuf> {
+  fn resolve(&self, key_path: &str, entry: &PathEntry) -> Result<Option<PathBuf>, String> {
     let path = &entry.path;
     let named = Path::new(path);
     let joined = if named.is_absolute() {
@@ -357,16 +377,19 @@ impl C5FileValueProvider {
         log::debug!(
           "[PROVIDER] `{key_path}` has no `{path}`, which a resolved entry is allowed to be missing"
         );
-        return None;
+        return Ok(None);
       }
-      panic!("[PROVIDER] `{key_path}` names `{path}`, which does not exist at {}", joined.display());
+      return Err(format!(
+        "[PROVIDER] `{key_path}` names `{path}`, which does not exist at {}",
+        joined.display()
+      ));
     }
-    Some(joined.canonicalize().unwrap_or_else(|e| {
-      panic!(
+    joined.canonicalize().map(Some).map_err(|e| {
+      format!(
         "[PROVIDER] `{key_path}` names `{path}`, which cannot be resolved at {}: {e}",
         joined.display()
       )
-    }))
+    })
   }
 
   fn schema_of(&self, map: &HashMap<String, C5DataValue>) -> Result<C5FileValueProviderSchema, ProviderSchemaError> {
@@ -432,9 +455,13 @@ impl C5ValueProvider for C5FileValueProvider {
           &*vp_schema.format
         };
 
-        let file_bytes = fs::read(&file_path).unwrap_or_else(|e| {
-          panic!("[PROVIDER] `{key_path}` cannot read {}: {e}", file_path.display());
-        });
+        let file_bytes = match fs::read(&file_path) {
+          Ok(bytes) => bytes,
+          Err(e) => {
+            self.refuse(format!("[PROVIDER] `{key_path}` cannot read {}: {e}", file_path.display()), &mut failed);
+            continue;
+          }
+        };
         let deserialized_value: C5DataValue;
 
         if format != "raw" {
@@ -490,6 +517,7 @@ impl C5ValueProvider for C5FileValueProvider {
         }
       }
     }
+    self._read_once.store(true, Ordering::Release);
   }
 }
 
