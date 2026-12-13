@@ -11,6 +11,9 @@ Between rolls, an entry goes under `[Unreleased]` in the section matching its ch
 ## [Unreleased]
 
 ### Added
+- `C5FileValueProvider` reads glob entries in `paths` (`"static/*.yaml"`), every match in sorted order. A glob that is absolute or holds `..` is refused with `ProviderSchemaError::GlobOutsideBase`.
+- `format: auto` picks each file's format from its extension.
+- `C5FileValueProvider::default` registers the `toml` deserializer with the `toml` feature.
 
 ### Changed
 

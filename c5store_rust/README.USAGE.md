@@ -556,9 +556,22 @@ let regions: Vec<RegionData> = store.get_into_struct("market.regions")?;
 
 The third argument is the refresh interval in seconds; `0` registers the provider without a timer. Refreshes run on a background thread owned by `C5StoreMgr`, so dropping the manager stops them. A refreshed value that differs from the current one fires change notifications.
 
-`C5FileValueProvider::default` arrives with `json` and `yaml` deserializers registered, selected by the `format` key. `C5FileValueProvider::new` registers none, so `format: yaml` will not resolve there. Without a `format` the file content is stored as raw bytes. A `format` naming a deserializer that is not registered logs a warning and skips that entry.
+`C5FileValueProvider::default` arrives with `json` and `yaml` deserializers registered, plus `toml` with the `toml` feature. The `format` key selects one. `C5FileValueProvider::new` registers none, so `format: yaml` will not resolve there. Without a `format` the file content is stored as raw bytes. A `format` naming a deserializer that is not registered logs a warning and skips that entry.
 
 Each path is resolved against the base path given to the constructor unless it is already absolute. A file a section names and does not have **panics** at registration, whether the path was relative or absolute, because an application running on a silently empty section is worse than one that does not start. The message names the section and the path as written, so an operator with five config files and several provider sections knows which one to fix.
+
+### A folder of files
+
+A glob in `paths` reads every file it matches, in sorted order, each one's keys landing over the last. With `format: auto` each file is read by its extension, so one folder can mix YAML, JSON and TOML:
+
+```yaml
+staticRoutes:
+  .provider: resource
+  paths: ["static/*"]
+  format: auto
+```
+
+Each package or deploy tool drops its own file into the folder. No file has to repeat another's keys. Maps from several files merge key by key. A list is one value, so the last file's list wins. A glob that matches nothing is skipped. A glob may not be absolute or hold `..`, so it stays under the base path.
 
 ### A section as a ladder of its own
 

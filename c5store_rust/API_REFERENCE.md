@@ -216,16 +216,18 @@ The map handed to `register` always carries `.provider`, `.key` and `.keyPath`, 
 Fills sections from files on disk.
 
 * `fn new(base_path: &str) -> C5FileValueProvider`: no deserializers registered, so any `format` other than `raw` is skipped with a warning
-* `fn default(base_path: &str) -> C5FileValueProvider`: registers the `json` and `yaml` deserializers
+* `fn default(base_path: &str) -> C5FileValueProvider`: registers the `json` and `yaml` deserializers. With the `toml` feature it also registers `toml`
 * `fn with_vars(self, vars: LadderVars) -> C5FileValueProvider`: what a `paths` entry's variables resolve against. Given to the provider rather than to the store, so no other provider gains a way to interpolate
 
-Section keys it reads: one of `path` or `paths` (required), `format` (default `"raw"`, meaning the file is stored as `Bytes`) and `encoding` (default `"utf8"`, currently parsed and then unused).
+Section keys it reads: one of `path` or `paths` (required), `format` (default `"raw"`, meaning the file is stored as `Bytes`; `"auto"` picks each file's format from its extension: `.yaml` and `.yml` as YAML, `.json` as JSON, `.toml` as TOML, any other file skipped at debug) and `encoding` (default `"utf8"`, currently parsed and then unused).
 
 `paths` is a list read in order, each file's keys written over the last one's, so a section can be a ladder of its own. `path` is the single-file form and the two are **mutually exclusive**: a section naming both is refused. They are exclusive because a section is assembled from every config file that mentions it, so accepting both would make the effective order depend on which files happened to contribute which key.
 
 A section the provider cannot read is logged at error and not registered, so the keys it would have filled stay as whatever the files and the environment set. The cases are: neither `path` nor `paths`; both of them; an empty `paths`; a `paths` that is not a list of strings; a `path`, `format` or `encoding` that is not a string.
 
-An entry may name a variable, `"${release_env}.toml"`, resolved by `shellexpand`'s `$VAR` and `${VAR}` syntax against the `LadderVars` given to `with_vars`. Only `release_env`, `env` and `region` resolve, matched case-insensitively. There is no globbing.
+An entry may name a variable, `"${release_env}.toml"`, resolved by `shellexpand`'s `$VAR` and `${VAR}` syntax against the `LadderVars` given to `with_vars`. Only `release_env`, `env` and `region` resolve, matched case-insensitively.
+
+An entry holding `*`, `?` or `[` is a glob, matched under the base path after its variables resolve, for example `"static/*.yaml"`. Its matches are read in sorted order, each one's keys landing over the last. A glob that matches nothing is skipped at debug. A glob that is absolute or holds a `..` segment is refused at registration (`ProviderSchemaError::GlobOutsideBase`).
 
 **A literal entry is required and an interpolated one is optional.** A file named by hand that is not there ends the boot; a resolved entry that is not there is skipped at debug, which matches the outer ladder, where four of the five paths `default_config_paths` builds are normally absent. So one section can carry the whole ladder and no other config file has to mention it.
 

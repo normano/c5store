@@ -21,6 +21,7 @@ categories = [
 [dependencies]
 base64 = "0.23"
 dotenvy = { version = "0.15", optional = true }
+glob = "0.3"
 ecies_25519 = { version = "0.3", optional = true }
 log = "0.4"
 maplit = "1"

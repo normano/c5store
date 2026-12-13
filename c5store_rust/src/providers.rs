@@ -36,11 +36,13 @@ impl LadderVars {
   }
 }
 
-/// One file a section names. Missing, a templated entry is skipped and a literal one ends the boot.
+/// One file a section names, or a glob naming several. Missing, a templated entry is skipped and a
+/// literal one ends the boot. A glob that matches nothing is skipped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathEntry {
   pub path: String,
   pub templated: bool,
+  pub glob: bool,
 }
 
 /// Why a provider section could not be read.
@@ -72,6 +74,8 @@ pub enum ProviderSchemaError {
     variable: String,
     value: String,
   },
+  #[error("`{key_path}` has the pattern `{pattern}`, which reaches outside the base directory; a glob is relative and holds no `..`")]
+  GlobOutsideBase { key_path: String, pattern: String },
 }
 
 /// Rejects `..` and separators so a substituted variable cannot leave the config directory.
@@ -172,10 +176,34 @@ fn paths_of(
 }
 
 fn expanded(path: &str, key_path: &str, vars: Option<&LadderVars>) -> Result<PathEntry, ProviderSchemaError> {
+  let entry = substituted(path, key_path, vars)?;
+  if !entry.glob {
+    return Ok(entry);
+  }
+  let pattern = Path::new(&entry.path);
+  let outside = pattern.is_absolute()
+    || pattern
+      .components()
+      .any(|c| !matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir));
+  if outside {
+    return Err(ProviderSchemaError::GlobOutsideBase {
+      key_path: key_path.to_owned(),
+      pattern: entry.path,
+    });
+  }
+  Ok(entry)
+}
+
+fn is_glob(path: &str) -> bool {
+  path.contains(['*', '?', '['])
+}
+
+fn substituted(path: &str, key_path: &str, vars: Option<&LadderVars>) -> Result<PathEntry, ProviderSchemaError> {
   if !path.contains('$') {
     return Ok(PathEntry {
       path: path.to_owned(),
       templated: false,
+      glob: is_glob(path),
     });
   }
   let Some(vars) = vars else {
@@ -196,8 +224,10 @@ fn expanded(path: &str, key_path: &str, vars: Option<&LadderVars>) -> Result<Pat
     Some(value) => Ok(Some(value.to_owned())),
   })
   .map_err(|e| e.cause)?;
+  let path = resolved.into_owned();
   Ok(PathEntry {
-    path: resolved.into_owned(),
+    glob: is_glob(&path),
+    path,
     templated: true,
   })
 }
@@ -217,6 +247,7 @@ impl C5FileValueProviderSchema {
       paths: vec![PathEntry {
         path: path.to_string(),
         templated: false,
+        glob: false,
       }],
       encoding: "utf8".to_string(),
       format: "raw".to_string(),
@@ -247,6 +278,8 @@ impl C5FileValueProvider {
 
     provider.register_deserializer("json", deserialize_json);
     provider.register_deserializer("yaml", deserialize_yaml);
+    #[cfg(feature = "toml")]
+    provider.register_deserializer("toml", crate::serialization::toml::deserialize_toml);
 
     return provider;
   }
@@ -268,6 +301,35 @@ impl C5FileValueProvider {
   }
 
   /// Panics on a missing literal entry or an unresolvable path; `hydrate` runs at registration, so this fails the boot.
+  /// The files `entry` names: one for a path, every match in sorted order for a glob.
+  fn files(&self, key_path: &str, entry: &PathEntry) -> Vec<PathBuf> {
+    if !entry.glob {
+      return self.resolve(key_path, entry).into_iter().collect();
+    }
+    let pattern = format!("{}/{}", glob::Pattern::escape(&self._base_dir_path), entry.path);
+    let mut matched: Vec<PathBuf> = match glob::glob(&pattern) {
+      Ok(paths) => paths
+        .filter_map(|found| match found {
+          Ok(path) => Some(path),
+          Err(e) => {
+            log::warn!("[PROVIDER] `{key_path}` cannot read a match of `{}`: {e}", entry.path);
+            None
+          }
+        })
+        .filter(|path| path.is_file())
+        .collect(),
+      Err(e) => {
+        log::error!("[PROVIDER] `{key_path}` has the pattern `{}`, which is not a glob: {e}", entry.path);
+        Vec::new()
+      }
+    };
+    matched.sort();
+    if matched.is_empty() {
+      log::debug!("[PROVIDER] `{key_path}`: `{}` matches no file", entry.path);
+    }
+    matched
+  }
+
   fn resolve(&self, key_path: &str, entry: &PathEntry) -> Option<PathBuf> {
     let path = &entry.path;
     let named = Path::new(path);
@@ -334,9 +396,19 @@ impl C5ValueProvider for C5FileValueProvider {
 
   fn hydrate(&self, set_data_fn: &SetDataFn, _force: bool, context: &HydrateContext) {
     for (key_path, vp_schema) in self._key_data_map.iter() {
-      for entry in &vp_schema.paths {
-        let Some(file_path) = self.resolve(key_path, entry) else {
-          continue;
+      for file_path in vp_schema.paths.iter().flat_map(|entry| self.files(key_path, entry)) {
+        let format = if &*vp_schema.format == "auto" {
+          match file_path.extension().and_then(|e| e.to_str()) {
+            Some("yaml" | "yml") => "yaml",
+            Some("json") => "json",
+            Some("toml") => "toml",
+            _ => {
+              log::debug!("[PROVIDER] `{key_path}` skips {}: format auto reads .yaml, .yml, .json and .toml", file_path.display());
+              continue;
+            }
+          }
+        } else {
+          &*vp_schema.format
         };
 
         let file_bytes = fs::read(&file_path).unwrap_or_else(|e| {
@@ -344,19 +416,19 @@ impl C5ValueProvider for C5FileValueProvider {
         });
         let deserialized_value: C5DataValue;
 
-        if &*vp_schema.format != "raw" {
-          if !self._deserializer.contains_key(&*vp_schema.format) {
+        if format != "raw" {
+          if !self._deserializer.contains_key(format) {
             context.logger.warn(
               format!(
                 "{} cannot be deserialized since deserializer {} does not exist",
-                vp_schema.value_schema.value_key_path, vp_schema.format
+                vp_schema.value_schema.value_key_path, format
               )
               .as_str(),
             );
             continue;
           }
 
-          let deserializer = self._deserializer.get(&vp_schema.format).unwrap();
+          let deserializer = self._deserializer.get(format).unwrap();
           let raw_value = C5RawValue::Bytes(file_bytes);
           match deserializer(raw_value) {
             Ok(value) => {
@@ -418,6 +490,7 @@ mod tests {
     PathEntry {
       path: path.to_owned(),
       templated: false,
+      glob: false,
     }
   }
 
@@ -521,6 +594,7 @@ mod tests {
         PathEntry {
           path: "lab.toml".to_owned(),
           templated: true,
+          glob: false,
         }
       ],
       "the literal stays required, the resolved one is a rung"
@@ -596,6 +670,91 @@ mod tests {
       seen.iter().any(|k| k == "fsr.some"),
       "the literal entry was still read: {seen:?}"
     );
+  }
+
+  /// Every (key, value) a hydrate writes, in write order.
+  fn hydrated(provider: &Provider) -> Vec<(String, C5DataValue)> {
+    let seen = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let recorder = seen.clone();
+    let set_data_fn: Box<super::SetDataFn> = Box::new(move |key, value| recorder.lock().push((key.to_owned(), value)));
+    provider.hydrate(
+      &*set_data_fn,
+      false,
+      &crate::HydrateContext {
+        logger: std::sync::Arc::new(crate::ConsoleLogger {}),
+      },
+    );
+    let out = seen.lock().clone();
+    out
+  }
+
+  fn last(written: &[(String, C5DataValue)], key: &str) -> Option<C5DataValue> {
+    written.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+  }
+
+  #[test]
+  fn a_glob_entry_reads_every_match_in_sorted_order_with_the_last_winning() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("static")).unwrap();
+    std::fs::write(dir.path().join("static/b.yaml"), "shared: b\n").unwrap();
+    std::fs::write(dir.path().join("static/a.yaml"), "shared: a\nonly_a: 1\n").unwrap();
+    std::fs::write(dir.path().join("static/notes.txt"), "not: matched\n").unwrap();
+    let mut provider = Provider::default(dir.path().to_str().unwrap());
+    provider.register(&C5DataValue::Map(section(&[
+      ("paths", strings(&["static/*.yaml"])),
+      ("format", C5DataValue::String("yaml".to_owned())),
+    ])));
+
+    let written = hydrated(&provider);
+    assert_eq!(last(&written, "fsr.shared"), Some(C5DataValue::String("b".to_owned())), "{written:?}");
+    assert!(last(&written, "fsr.only_a").is_some(), "a key only the first match holds survives");
+    assert!(last(&written, "fsr.not").is_none(), "a file the pattern does not match is not read");
+  }
+
+  #[test]
+  fn a_glob_that_matches_nothing_is_skipped() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut provider = Provider::default(dir.path().to_str().unwrap());
+    provider.register(&C5DataValue::Map(section(&[
+      ("paths", strings(&["static/*.yaml"])),
+      ("format", C5DataValue::String("yaml".to_owned())),
+    ])));
+    assert!(hydrated(&provider).is_empty());
+  }
+
+  #[test]
+  fn a_glob_may_not_leave_the_base_directory() {
+    for pattern in ["../*.yaml", "/etc/*.yaml", "static/../../*.yaml"] {
+      assert!(
+        matches!(
+          paths_of(&section(&[("paths", strings(&[pattern]))]), "fsr", None),
+          Err(ProviderSchemaError::GlobOutsideBase { .. })
+        ),
+        "`{pattern}` would read outside the base directory"
+      );
+    }
+  }
+
+  #[test]
+  fn format_auto_reads_each_file_by_its_extension() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("static")).unwrap();
+    std::fs::write(dir.path().join("static/a.yaml"), "from_yaml: 1\n").unwrap();
+    std::fs::write(dir.path().join("static/b.json"), r#"{"from_json": 2}"#).unwrap();
+    std::fs::write(dir.path().join("static/c.toml"), "from_toml = 3\n").unwrap();
+    std::fs::write(dir.path().join("static/d.txt"), "skipped").unwrap();
+    let mut provider = Provider::default(dir.path().to_str().unwrap());
+    provider.register(&C5DataValue::Map(section(&[
+      ("paths", strings(&["static/*"])),
+      ("format", C5DataValue::String("auto".to_owned())),
+    ])));
+
+    let written = hydrated(&provider);
+    assert!(last(&written, "fsr.from_yaml").is_some(), "{written:?}");
+    assert!(last(&written, "fsr.from_json").is_some(), "{written:?}");
+    #[cfg(feature = "toml")]
+    assert!(last(&written, "fsr.from_toml").is_some(), "{written:?}");
+    assert!(written.iter().all(|(k, _)| k.starts_with("fsr.from_")), "a .txt file is skipped: {written:?}");
   }
 
   #[test]
