@@ -257,3 +257,69 @@ fn a_hidden_value_its_source_removes_is_not_fallen_back_to() {
   mgr.reload("second");
   assert_eq!(store.get("plain.level"), Some(C5DataValue::UInteger(1)));
 }
+
+/// Blocks every read after the first until `release` is sent.
+struct StuckProvider {
+  reads: Mutex<u32>,
+  entered: std::sync::mpsc::SyncSender<()>,
+  release: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl C5ValueProvider for StuckProvider {
+  fn register(&mut self, _data: &C5DataValue) {}
+
+  fn unregister(&mut self, _key: &str) {}
+
+  fn hydrate(&self, _set_data_fn: &SetDataFn, _force: bool, _context: &HydrateContext) {
+    let mut reads = self.reads.lock();
+    *reads += 1;
+    if *reads > 1 {
+      self.entered.send(()).unwrap();
+      self.release.lock().recv().unwrap();
+    }
+  }
+}
+
+#[test]
+fn a_provider_stuck_mid_read_does_not_hold_up_another_providers_reload() {
+  let dir = TempDir::new().unwrap();
+  fs::write(
+    dir.path().join("config.yaml"),
+    "plain:\n  level: 1\nstuck:\n  .provider: stuck\noverlay:\n  .provider: overlay\n",
+  )
+  .unwrap();
+  let mut options = C5StoreOptions::default();
+  options.change_delay_period = Some(20);
+  let (store, mut mgr) = create_c5store(vec![dir.path().join("config.yaml")], Some(options)).unwrap();
+  let (entered_tx, entered_rx) = std::sync::mpsc::sync_channel(1);
+  let (release_tx, release_rx) = std::sync::mpsc::channel();
+  mgr.set_value_provider(
+    "stuck",
+    StuckProvider {
+      reads: Mutex::new(0),
+      entered: entered_tx,
+      release: Mutex::new(release_rx),
+    },
+    0,
+  );
+  let script = Arc::new(Mutex::new(vec![("plain.level", C5DataValue::UInteger(2))]));
+  mgr.set_value_provider("overlay", OverlayProvider { script: script.clone() }, 0);
+
+  let stuck_reloader = mgr.reloader();
+  let stuck = std::thread::spawn(move || stuck_reloader.reload("stuck"));
+  entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+
+  *script.lock() = vec![("plain.level", C5DataValue::UInteger(5))];
+  let overlay_reloader = mgr.reloader();
+  let (done_tx, done_rx) = std::sync::mpsc::channel();
+  std::thread::spawn(move || {
+    overlay_reloader.reload("overlay");
+    done_tx.send(()).unwrap();
+  });
+  let finished = done_rx.recv_timeout(Duration::from_secs(2));
+  release_tx.send(()).unwrap();
+  stuck.join().unwrap();
+
+  assert!(finished.is_ok(), "the overlay reload waited for the stuck provider");
+  assert_eq!(store.get("plain.level"), Some(C5DataValue::UInteger(5)));
+}

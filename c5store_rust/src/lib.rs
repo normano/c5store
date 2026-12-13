@@ -547,8 +547,30 @@ impl C5Store for C5StoreBranch {
   }
 }
 
+/// A registered provider and the lock that keeps two reads of it from overlapping.
+struct ProviderSlot {
+  provider: Box<dyn C5ValueProvider>,
+  reading: Mutex<()>,
+}
+
+type Providers = fibre_cache::Cache<String, ProviderSlot>;
+
+impl ProviderSlot {
+  fn read(
+    &self,
+    name: &str,
+    set_data_fn: &Arc<SetDataFn>,
+    data_store: &C5StoreRoot,
+    change_notifier: &Arc<ChangeNotifier>,
+    logger: &Arc<dyn Logger>,
+  ) {
+    let _reading = self.reading.lock();
+    hydrate_provider(&*self.provider, name, set_data_fn, data_store, change_notifier, logger);
+  }
+}
+
 pub struct C5StoreMgr {
-  _value_providers: Arc<Mutex<HashMap<String, Box<dyn C5ValueProvider>>>>,
+  _value_providers: Providers,
   _scheduled_thread_pool: ScheduledThreadPool,
   _scheduled_provider_job_handles: Vec<JobHandle>,
   _data_store: C5StoreRoot,
@@ -569,7 +591,9 @@ impl C5StoreMgr {
     provided_data: MultiMap<String, C5DataValue>,
   ) -> C5StoreMgr {
     return C5StoreMgr {
-      _value_providers: Arc::new(Mutex::new(HashMap::new())),
+      _value_providers: fibre_cache::CacheBuilder::default()
+        .build()
+        .expect("an unbounded cache always builds"),
       _scheduled_thread_pool: ScheduledThreadPool::builder()
         .num_threads(8)
         .thread_name_pattern("c5store_mgr")
@@ -616,10 +640,14 @@ impl C5StoreMgr {
       &self._logger,
     );
 
-    self
-      ._value_providers
-      .lock()
-      .insert(name.to_string(), Box::from(value_provider));
+    self._value_providers.insert(
+      name.to_string(),
+      ProviderSlot {
+        provider: Box::new(value_provider),
+        reading: Mutex::new(()),
+      },
+      1,
+    );
 
     if refresh_period_sec > 0 {
 
@@ -632,12 +660,8 @@ impl C5StoreMgr {
       let change_notifier = self._change_notifier.clone();
       let logger = self._logger.clone();
       let job = move || {
-        let value_providers = value_providers_clone.clone();
-        let value_providers_lock = value_providers.lock();
-        let value_provider_result = value_providers_lock.get(&name_clone);
-
-        if let Some(value_provider) = value_provider_result {
-          hydrate_provider(&**value_provider, &name_clone, &set_data_fn, &data_store, &change_notifier, &logger);
+        if let Some(slot) = value_providers_clone.peek(&name_clone) {
+          slot.read(&name_clone, &set_data_fn, &data_store, &change_notifier, &logger);
         }
       };
 
@@ -673,7 +697,7 @@ impl C5StoreMgr {
 /// Reloads a `C5StoreMgr`'s providers; made by `C5StoreMgr::reloader`.
 #[derive(Clone)]
 pub struct C5StoreReloader {
-  value_providers: Arc<Mutex<HashMap<String, Box<dyn C5ValueProvider>>>>,
+  value_providers: Providers,
   data_store: C5StoreRoot,
   logger: Arc<dyn Logger>,
   change_notifier: Arc<ChangeNotifier>,
@@ -684,15 +708,8 @@ impl C5StoreReloader {
   /// Reads provider `name` again now. Does nothing when no provider has that name.
   pub fn reload(&self, name: &str) {
     let set_data_fn = (self.set_data_fn_factory)(ConfigSource::Provider(name.to_string()));
-    if let Some(value_provider) = self.value_providers.lock().get(name) {
-      hydrate_provider(
-        &**value_provider,
-        name,
-        &set_data_fn,
-        &self.data_store,
-        &self.change_notifier,
-        &self.logger,
-      );
+    if let Some(slot) = self.value_providers.peek(name) {
+      slot.read(name, &set_data_fn, &self.data_store, &self.change_notifier, &self.logger);
     }
   }
 }

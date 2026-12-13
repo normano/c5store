@@ -214,7 +214,7 @@ Owns registered providers and their refresh threads. Returned by `create_c5store
 
 `name` must match the `.provider` value in the config section. Registration hydrates the provider once immediately. `refresh_period_sec` of `0` registers no timer. Dropping the manager stops every timer.
 
-A read never removes a key by itself. A key goes only when its provider calls `HydrateContext::remove`. `C5FileValueProvider` does that for a section whose files all read and parsed, removing the keys it holds there that the read did not write.
+Reads of different providers run at the same time. Two reads of the same provider, by its timer and `reload`, take turns. A read never removes a key by itself. A key goes only when its provider calls `HydrateContext::remove`. `C5FileValueProvider` does that for a section whose files all read and parsed, removing the keys it holds there that the read did not write.
 
 ### C5StoreReloader
 

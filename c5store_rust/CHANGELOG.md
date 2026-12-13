@@ -30,6 +30,7 @@ Between rolls, an entry goes under `[Unreleased]` in the section matching its ch
 ### Removed
 
 ### Fixed
+- A provider in the middle of a read held up every other provider's refresh and reload until it finished. Different providers now read at the same time. Two reads of one provider take turns.
 - A file a section names that was gone or could not be read on a refresh panicked the refresh thread, which then never read again. After registration such a file is logged at error and its section keeps its values. At registration it still panics.
 - A secret written again with the same ciphertext, such as on a provider refresh, read as `Null`. It now decrypts to the same value and notifies nothing.
 - A changed secret notified its encrypted map. It now notifies the decrypted value.
