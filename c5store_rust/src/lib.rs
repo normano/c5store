@@ -632,15 +632,43 @@ impl C5StoreMgr {
 impl C5StoreMgr {
   /// Reads provider `name` again now, whether or not it has a refresh timer.
   pub fn reload(&mut self, name: &str) {
-    let set_data_fn = (self._set_data_fn_factory)(ConfigSource::Provider(name.to_string()));
-    if let Some(value_provider) = self._value_providers.lock().get(name) {
+    self.reloader().reload(name);
+  }
+
+  /// A handle that reloads providers from any thread, for as long as the providers stay registered.
+  pub fn reloader(&self) -> C5StoreReloader {
+    C5StoreReloader {
+      value_providers: self._value_providers.clone(),
+      data_store: self._data_store.clone(),
+      logger: self._logger.clone(),
+      change_notifier: self._change_notifier.clone(),
+      set_data_fn_factory: self._set_data_fn_factory.clone(),
+    }
+  }
+}
+
+/// Reloads a `C5StoreMgr`'s providers; made by `C5StoreMgr::reloader`.
+#[derive(Clone)]
+pub struct C5StoreReloader {
+  value_providers: Arc<Mutex<HashMap<String, Box<dyn C5ValueProvider>>>>,
+  data_store: C5StoreRoot,
+  logger: Arc<dyn Logger>,
+  change_notifier: Arc<ChangeNotifier>,
+  set_data_fn_factory: Arc<SetDataFnFactory>,
+}
+
+impl C5StoreReloader {
+  /// Reads provider `name` again now. Does nothing when no provider has that name.
+  pub fn reload(&self, name: &str) {
+    let set_data_fn = (self.set_data_fn_factory)(ConfigSource::Provider(name.to_string()));
+    if let Some(value_provider) = self.value_providers.lock().get(name) {
       hydrate_tracked(
         &**value_provider,
         name,
         &set_data_fn,
-        &self._data_store,
-        &self._change_notifier,
-        &self._logger,
+        &self.data_store,
+        &self.change_notifier,
+        &self.logger,
       );
     }
   }

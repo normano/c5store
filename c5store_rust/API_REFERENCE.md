@@ -23,6 +23,7 @@ A unified store for configuration and secrets, merging files, environment variab
   * [RemovalListener](#removallistener)
 * [5. Value Providers](#5-value-providers)
   * [C5StoreMgr](#c5storemgr)
+  * [C5StoreReloader](#c5storereloader)
   * [C5ValueProvider](#c5valueprovider)
   * [C5FileValueProvider](#c5filevalueprovider)
   * [C5ValueProviderSchema](#c5valueproviderschema)
@@ -209,9 +210,17 @@ Owns registered providers and their refresh threads. Returned by `create_c5store
 
 * `fn reload(&mut self, name: &str)`: reads provider `name` again now, whether or not it has a timer. An unknown name does nothing.
 
+* `fn reloader(&self) -> C5StoreReloader`: a handle that reloads from any thread.
+
 `name` must match the `.provider` value in the config section. Registration hydrates the provider once immediately. `refresh_period_sec` of `0` registers no timer. Dropping the manager stops every timer.
 
 Every read removes the keys the provider wrote before and did not write this time. That covers the read at registration, each timer read and `reload`. Removal listeners hear each removal. A read in which the provider called `HydrateContext::report_failure` removes nothing, so a file caught half-written keeps its keys. Nothing is held between reads: each key's source is stored beside its value, and the keys one read wrote are kept only until that read ends.
+
+### C5StoreReloader
+
+`Clone + Send + Sync`. Returned by `C5StoreMgr::reloader`. It reaches the providers registered on the manager, including ones registered after it was made.
+
+* `fn reload(&self, name: &str)`: the same read as `C5StoreMgr::reload`.
 
 ### C5ValueProvider
 

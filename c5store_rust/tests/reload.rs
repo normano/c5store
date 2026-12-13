@@ -100,3 +100,18 @@ fn a_reload_that_cannot_parse_a_file_keeps_what_the_provider_wrote() {
     "a file caught half-written does not take its keys away"
   );
 }
+
+#[test]
+fn a_reloader_reads_the_provider_again_from_another_thread() {
+  let (dir, options) = routes_dir(&[("a.yaml", "x: 1\n"), ("b.yaml", "y: 2\n")]);
+  let (store, mut mgr) = create_c5store(vec![dir.path().join("config.yaml")], Some(options)).unwrap();
+  mgr.set_value_provider("files", C5FileValueProvider::default(dir.path().to_str().unwrap()), 0);
+  let reloader = mgr.reloader();
+
+  fs::write(dir.path().join("static/a.yaml"), "x: 3\n").unwrap();
+  fs::remove_file(dir.path().join("static/b.yaml")).unwrap();
+  std::thread::spawn(move || reloader.reload("files")).join().unwrap();
+  assert_eq!(store.get("routes.x"), Some(C5DataValue::UInteger(3)));
+  assert_eq!(store.get("routes.y"), None);
+  drop(mgr);
+}

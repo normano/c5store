@@ -586,6 +586,13 @@ std::fs::remove_file("config/static/megam-home1.yaml")?;
 mgr.reload("resources");
 ```
 
+`mgr.reloader()` gives a handle that can be cloned and sent to another thread or task, such as a request handler that reloads on demand:
+
+```rust
+let reloader = mgr.reloader();
+tokio::task::spawn_blocking(move || reloader.reload("resources"));
+```
+
 A read that cannot read or parse one of its files removes nothing, so a file caught half-written keeps its keys until a later read succeeds. A provider of your own reports that with `context.report_failure()` inside `hydrate`.
 
 ### A section as a ladder of its own
