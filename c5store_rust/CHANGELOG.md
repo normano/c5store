@@ -15,10 +15,14 @@ Between rolls, an entry goes under `[Unreleased]` in the section matching its ch
 - `format: auto` picks each file's format from its extension.
 - `C5FileValueProvider::default` registers the `toml` deserializer with the `toml` feature.
 - `C5StoreMgr::reload(name)` reads a provider again now.
-- A provider read removes the keys the provider wrote before and did not write this time. `C5StoreRoot::subscribe_removed` hears each removal (`RemovalListener`). A read whose provider called `HydrateContext::report_failure` removes nothing.
+- The store keeps each source's value for a key. A key reads as its most recent write from any source.
+- `HydrateContext::keys` lists the keys a provider holds and `HydrateContext::remove` drops one. A removed key reads as the most recent value another source still holds. With none, the key is gone. `C5StoreRoot::subscribe_removed` hears a key that is gone (`RemovalListener`).
+- `C5FileValueProvider` removes the keys it holds in a section when every file of the section read and parsed and the keys were not written, such as those of a deleted file.
+- `PathEntry::new`.
 
 ### Changed
-- `HydrateContext` has a private failure flag. Build it with `HydrateContext::new(logger)` in place of a struct literal.
+- `HydrateContext` has a private field. Build it with `HydrateContext::new(logger)` in place of a struct literal.
+- `PathEntry` and `ProviderSchemaError` are `#[non_exhaustive]`. Build a `PathEntry` with `PathEntry::new`. A `match` on `ProviderSchemaError` needs a `_` arm.
 
 ### Deprecated
 

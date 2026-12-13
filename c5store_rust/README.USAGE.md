@@ -575,7 +575,7 @@ Each package or deploy tool drops its own file into the folder. No file has to r
 
 ### Reload a provider and hear what it removed
 
-`reload` reads a provider again now, without waiting for its timer. A read removes the keys the provider wrote before and did not write this time, such as everything a deleted file in a glob provided. Removals reach removal listeners, not change listeners:
+`reload` reads a provider again now, without waiting for its timer. When every file of a section reads and parses, the file provider removes the keys it holds there that this read did not write, such as everything a deleted file in a glob provided. A key that no source holds any more reaches removal listeners, not change listeners:
 
 ```rust
 store.subscribe_removed("staticRoutes", Box::new(|_, removed_key, old_value| {
@@ -593,7 +593,7 @@ let reloader = mgr.reloader();
 tokio::task::spawn_blocking(move || reloader.reload("resources"));
 ```
 
-A read that cannot read or parse one of its files removes nothing, so a file caught half-written keeps its keys until a later read succeeds. A provider of your own reports that with `context.report_failure()` inside `hydrate`.
+A section with a file that cannot be read or parsed removes nothing, so a file caught half-written keeps its keys until a later read succeeds. Other sections in the same read still remove theirs.
 
 ### A section as a ladder of its own
 
@@ -665,6 +665,26 @@ impl C5ValueProvider for EnvProvider {
 ```
 
 `hydrate` is called once at registration and again on every refresh. Call `set_data_fn` once per leaf, or use `HydrateContext::push_value_to_data_store` to push a nested map and let it flatten.
+
+A read that fails should write nothing and remove nothing, so the values from the last good read stay. To remove keys the source no longer has, compare what the store holds for this provider with what the read found, after a read that succeeded:
+
+```rust
+fn hydrate(&self, set_data_fn: &SetDataFn, _force: bool, context: &HydrateContext) {
+  let Ok(found) = self.fetch() else {
+    return;
+  };
+  for (key, value) in &found {
+    set_data_fn(key, value.clone());
+  }
+  for held in context.keys("flags") {
+    if !found.contains_key(&held) {
+      context.remove(&held);
+    }
+  }
+}
+```
+
+A removed key reads as the most recent value another source still holds, such as the config file or an environment variable. Change listeners hear that value. When no source holds it, the key is gone and removal listeners hear it.
 
 ## Subscribing to Changes
 

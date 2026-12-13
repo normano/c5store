@@ -115,3 +115,29 @@ fn a_reloader_reads_the_provider_again_from_another_thread() {
   assert_eq!(store.get("routes.y"), None);
   drop(mgr);
 }
+
+#[test]
+fn a_section_that_cannot_be_parsed_does_not_stop_another_section_removing_a_deleted_files_keys() {
+  let dir = TempDir::new().unwrap();
+  fs::write(
+    dir.path().join("config.yaml"),
+    "routes:\n  .provider: files\n  paths: [\"static/*.yaml\"]\n  format: yaml\nhosts:\n  .provider: files\n  paths: [\"hosts/*.yaml\"]\n  format: yaml\n",
+  )
+  .unwrap();
+  fs::create_dir(dir.path().join("static")).unwrap();
+  fs::create_dir(dir.path().join("hosts")).unwrap();
+  fs::write(dir.path().join("static/a.yaml"), "x: 1\n").unwrap();
+  fs::write(dir.path().join("static/b.yaml"), "y: 2\n").unwrap();
+  fs::write(dir.path().join("hosts/h.yaml"), "name: one\n").unwrap();
+  let mut options = C5StoreOptions::default();
+  options.change_delay_period = Some(DEBOUNCE_MS);
+  let (store, mut mgr) = create_c5store(vec![dir.path().join("config.yaml")], Some(options)).unwrap();
+  mgr.set_value_provider("files", C5FileValueProvider::default(dir.path().to_str().unwrap()), 0);
+
+  fs::remove_file(dir.path().join("static/b.yaml")).unwrap();
+  fs::write(dir.path().join("hosts/h.yaml"), "name: [unclosed\n").unwrap();
+  mgr.reload("files");
+  assert_eq!(store.get("routes.y"), None);
+  assert_eq!(store.get("routes.x"), Some(C5DataValue::UInteger(1)));
+  assert_eq!(store.get("hosts.name"), Some(C5DataValue::String("one".to_string())));
+}

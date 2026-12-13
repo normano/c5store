@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -39,14 +39,26 @@ impl LadderVars {
 /// One file a section names, or a glob naming several. Missing, a templated entry is skipped and a
 /// literal one ends the boot. A glob that matches nothing is skipped.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PathEntry {
   pub path: String,
   pub templated: bool,
   pub glob: bool,
 }
 
+impl PathEntry {
+  pub fn new(path: &str, templated: bool, glob: bool) -> PathEntry {
+    PathEntry {
+      path: path.to_owned(),
+      templated,
+      glob,
+    }
+  }
+}
+
 /// Why a provider section could not be read.
 #[derive(Error, Debug)]
+#[non_exhaustive]
 pub enum ProviderSchemaError {
   #[error("`{key_path}` is missing `{key}`")]
   Missing { key_path: String, key: &'static str },
@@ -302,7 +314,7 @@ impl C5FileValueProvider {
 
   /// Panics on a missing literal entry or an unresolvable path; `hydrate` runs at registration, so this fails the boot.
   /// The files `entry` names: one for a path, every match in sorted order for a glob.
-  fn files(&self, key_path: &str, entry: &PathEntry, context: &HydrateContext) -> Vec<PathBuf> {
+  fn files(&self, key_path: &str, entry: &PathEntry, failed: &mut bool) -> Vec<PathBuf> {
     if !entry.glob {
       return self.resolve(key_path, entry).into_iter().collect();
     }
@@ -313,7 +325,7 @@ impl C5FileValueProvider {
           Ok(path) => Some(path),
           Err(e) => {
             log::warn!("[PROVIDER] `{key_path}` cannot read a match of `{}`: {e}", entry.path);
-            context.report_failure();
+            *failed = true;
             None
           }
         })
@@ -321,7 +333,7 @@ impl C5FileValueProvider {
         .collect(),
       Err(e) => {
         log::error!("[PROVIDER] `{key_path}` has the pattern `{}`, which is not a glob: {e}", entry.path);
-        context.report_failure();
+        *failed = true;
         Vec::new()
       }
     };
@@ -398,7 +410,14 @@ impl C5ValueProvider for C5FileValueProvider {
 
   fn hydrate(&self, set_data_fn: &SetDataFn, _force: bool, context: &HydrateContext) {
     for (key_path, vp_schema) in self._key_data_map.iter() {
-      for file_path in vp_schema.paths.iter().flat_map(|entry| self.files(key_path, entry, context)) {
+      let mut failed = false;
+      let mut written = HashSet::<String>::new();
+      let files: Vec<PathBuf> = vp_schema
+        .paths
+        .iter()
+        .flat_map(|entry| self.files(key_path, entry, &mut failed))
+        .collect();
+      for file_path in files {
         let format = if &*vp_schema.format == "auto" {
           match file_path.extension().and_then(|e| e.to_str()) {
             Some("yaml" | "yml") => "yaml",
@@ -427,7 +446,7 @@ impl C5ValueProvider for C5FileValueProvider {
               )
               .as_str(),
             );
-            context.report_failure();
+            failed = true;
             continue;
           }
 
@@ -447,7 +466,7 @@ impl C5ValueProvider for C5FileValueProvider {
                 ),
                 None,
               );
-              context.report_failure();
+              failed = true;
               continue;
             }
           };
@@ -456,7 +475,19 @@ impl C5ValueProvider for C5FileValueProvider {
         }
 
         log::trace!("[PROVIDER] Hydrating key '{}' with C5DataValue: {:?}", key_path, &deserialized_value);
-        HydrateContext::push_value_to_data_store(set_data_fn, key_path, deserialized_value);
+        for (key, value) in crate::flatten(key_path, deserialized_value) {
+          set_data_fn(&key, value);
+          written.insert(key);
+        }
+      }
+
+      if failed {
+        continue;
+      }
+      for key in context.keys(key_path) {
+        if !written.contains(&key) {
+          context.remove(&key);
+        }
       }
     }
   }

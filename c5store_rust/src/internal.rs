@@ -42,6 +42,15 @@ pub(crate) struct C5DataStore {
   _secret_key_store: Arc<SecretKeyStore>,
   _value_hash_cache: Arc<RwLock<HashMap<String, Vec<u8>>>>,
   _data: Arc<RwLock<SkipMap<NatLexOrderedString, (C5DataValue, ConfigSource)>>>,
+  /// Each source's own value for a key, oldest write first. `_data` holds the last one.
+  _held: Arc<RwLock<BTreeMap<String, Vec<(ConfigSource, C5DataValue)>>>>,
+}
+
+/// What a key resolves to after a source stopped holding it, when that changed.
+pub(crate) enum Withdrawn {
+  /// Another source still holds the key, so its value is now the one read.
+  FellBack { old_value: C5DataValue, new_value: C5DataValue },
+  Removed { old_value: C5DataValue },
 }
 
 impl C5DataStore {
@@ -58,6 +67,7 @@ impl C5DataStore {
       _secret_key_store: secret_key_store,
       _value_hash_cache: Arc::new(RwLock::new(HashMap::new())),
       _data: Arc::new(RwLock::new(SkipMap::new())),
+      _held: Arc::new(RwLock::new(BTreeMap::new())),
     };
   }
 
@@ -146,6 +156,11 @@ impl C5DataStore {
 
     self._decrypt_value_recursive_in_place(&mut value, key);
 
+    let mut held = self._held.write();
+    let holders = held.entry(key.to_string()).or_default();
+    holders.retain(|(holder, _)| holder != &source);
+    holders.push((source.clone(), value.clone()));
+
     return self
       ._data
       .write()
@@ -153,19 +168,45 @@ impl C5DataStore {
       .map(|(old_value, _old_source)| old_value);
   }
 
-  /// Every key `source` wrote.
-  pub(crate) fn keys_from_source(&self, source: &ConfigSource) -> Vec<String> {
+  /// The keys `source` holds at `key_path` or below.
+  pub(crate) fn keys_held_by(&self, source: &ConfigSource, key_path: &str) -> Vec<String> {
+    let below = format!("{}.", key_path);
     self
-      ._data
+      ._held
       .read()
-      .iter()
-      .filter(|(_, (_, key_source))| key_source == source)
-      .map(|(key, _)| key.0.clone())
+      .range(key_path.to_string()..)
+      .take_while(|(key, _)| key.as_str() == key_path || key.starts_with(&below))
+      .filter(|(_, holders)| holders.iter().any(|(holder, _)| holder == source))
+      .map(|(key, _)| key.clone())
       .collect()
   }
 
-  pub(crate) fn remove_data(&self, key: &str) -> Option<C5DataValue> {
-    self._data.write().remove(&NatLexOrderedString::from(key)).map(|(value, _)| value)
+  /// Drops `source`'s value for `key`. The key then reads as the most recent value another
+  /// source still holds. With none, the key is gone.
+  pub(crate) fn withdraw(&self, key: &str, source: &ConfigSource) -> Option<Withdrawn> {
+    let mut held = self._held.write();
+    let holders = held.get_mut(key)?;
+    let position = holders.iter().position(|(holder, _)| holder == source)?;
+    let was_winner = position == holders.len() - 1;
+    holders.remove(position);
+    let next = holders.last().cloned();
+    if next.is_none() {
+      held.remove(key);
+    }
+    if !was_winner {
+      return None;
+    }
+
+    let natural_key = NatLexOrderedString::from(key);
+    let mut data = self._data.write();
+    let (old_value, _) = data.remove(&natural_key)?;
+    match next {
+      Some((next_source, new_value)) => {
+        data.insert(natural_key, (new_value.clone(), next_source));
+        Some(Withdrawn::FellBack { old_value, new_value })
+      }
+      None => Some(Withdrawn::Removed { old_value }),
+    }
   }
 
   pub fn get_source_info(&self, key: &str) -> Option<ConfigSource> {

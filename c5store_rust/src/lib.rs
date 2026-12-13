@@ -45,7 +45,7 @@ use serde::de::DeserializeOwned;
 use util::build_flat_map;
 
 use crate::data::HashsetMultiMap;
-use crate::internal::{C5DataStore, C5StoreDataValueRef, C5StoreSubscriptions};
+use crate::internal::{C5DataStore, C5StoreDataValueRef, C5StoreSubscriptions, Withdrawn};
 use crate::providers::C5ValueProvider;
 #[cfg(feature = "secrets")]
 use crate::secrets::SecretKeyStore;
@@ -58,54 +58,77 @@ use crate::value::C5DataValue;
 
 pub struct HydrateContext {
   pub logger: Arc<dyn Logger>,
-  failed: std::sync::atomic::AtomicBool,
+  provider: Option<ProviderHandle>,
+}
+
+/// The store as one provider sees it: the keys that provider holds.
+struct ProviderHandle {
+  source: ConfigSource,
+  data_store: C5DataStore,
+  change_notifier: Arc<ChangeNotifier>,
 }
 
 impl HydrateContext {
+  /// A context attached to no store: `keys` is empty and `remove` does nothing.
   pub fn new(logger: Arc<dyn Logger>) -> HydrateContext {
+    HydrateContext { logger, provider: None }
+  }
+
+  fn for_provider(
+    logger: Arc<dyn Logger>,
+    name: &str,
+    data_store: C5DataStore,
+    change_notifier: Arc<ChangeNotifier>,
+  ) -> HydrateContext {
     HydrateContext {
       logger,
-      failed: std::sync::atomic::AtomicBool::new(false),
+      provider: Some(ProviderHandle {
+        source: ConfigSource::Provider(name.to_string()),
+        data_store,
+        change_notifier,
+      }),
     }
   }
 
-  /// A provider calls this when something it should have read could not be read or parsed.
-  /// The keys it wrote earlier are then kept rather than removed for missing from this read.
-  pub fn report_failure(&self) {
-    self.failed.store(true, std::sync::atomic::Ordering::Relaxed);
+  /// The keys this provider holds in the store at `key_path` or below.
+  pub fn keys(&self, key_path: &str) -> Vec<String> {
+    match &self.provider {
+      Some(provider) => provider.data_store.keys_held_by(&provider.source, key_path),
+      None => Vec::new(),
+    }
   }
 
-  pub(crate) fn failed(&self) -> bool {
-    self.failed.load(std::sync::atomic::Ordering::Relaxed)
+  /// Drops this provider's value for `key`. The key then reads as the most recent value another
+  /// source still holds. With none, the key is gone.
+  pub fn remove(&self, key: &str) {
+    let Some(provider) = &self.provider else {
+      return;
+    };
+    match provider.data_store.withdraw(key, &provider.source) {
+      Some(Withdrawn::FellBack { old_value, new_value }) => {
+        provider.change_notifier.notify_changed(key, Some(old_value), new_value)
+      }
+      Some(Withdrawn::Removed { old_value }) => provider.change_notifier.notify_removed(key, old_value),
+      None => {}
+    }
   }
 
   pub fn push_value_to_data_store(set_data_fn: &SetDataFn, key: &str, value: C5DataValue) {
-    match value {
-      C5DataValue::Map(mut value) => {
-        log::trace!(
-          "[HYDRATE_CONTEXT] Detected a Map for key '{}'. Flattening it now...",
-          key
-        );
-        let mut config_data = HashMap::new();
-        build_flat_map(&mut value, &mut config_data, String::from(key));
-
-        for config_entry in config_data.into_iter() {
-          let config_entry_key = config_entry.0;
-          let config_value = config_entry.1;
-
-          log::trace!("[HYDRATE_CONTEXT] Setting FLATTENED key: '{}'", &config_entry_key);
-          set_data_fn(&config_entry_key, config_value);
-        }
-        return;
-      }
-      _ => {
-        log::trace!(
-          "[HYDRATE_CONTEXT] Detected a non-Map type for key '{}'. Setting it directly.",
-          key
-        );
-      }
+    for (flat_key, flat_value) in flatten(key, value) {
+      set_data_fn(&flat_key, flat_value);
     }
-    set_data_fn(key, value);
+  }
+}
+
+/// The leaf keys and values `value` writes at `key`: a map becomes one entry per leaf.
+pub(crate) fn flatten(key: &str, value: C5DataValue) -> Vec<(String, C5DataValue)> {
+  match value {
+    C5DataValue::Map(map) => {
+      let mut flat = HashMap::new();
+      build_flat_map(&map, &mut flat, key.to_owned());
+      flat.into_iter().collect()
+    }
+    value => vec![(key.to_owned(), value)],
   }
 }
 
@@ -584,7 +607,7 @@ impl C5StoreMgr {
 
     let set_data_fn = (self._set_data_fn_factory)(ConfigSource::Provider(name.to_string()));
 
-    hydrate_tracked(
+    hydrate_provider(
       &value_provider,
       name,
       &set_data_fn,
@@ -614,7 +637,7 @@ impl C5StoreMgr {
         let value_provider_result = value_providers_lock.get(&name_clone);
 
         if let Some(value_provider) = value_provider_result {
-          hydrate_tracked(&**value_provider, &name_clone, &set_data_fn, &data_store, &change_notifier, &logger);
+          hydrate_provider(&**value_provider, &name_clone, &set_data_fn, &data_store, &change_notifier, &logger);
         }
       };
 
@@ -662,7 +685,7 @@ impl C5StoreReloader {
   pub fn reload(&self, name: &str) {
     let set_data_fn = (self.set_data_fn_factory)(ConfigSource::Provider(name.to_string()));
     if let Some(value_provider) = self.value_providers.lock().get(name) {
-      hydrate_tracked(
+      hydrate_provider(
         &**value_provider,
         name,
         &set_data_fn,
@@ -674,43 +697,21 @@ impl C5StoreReloader {
   }
 }
 
-/// Hydrates `provider`, then removes the keys it wrote before and did not write this time,
-/// unless the provider reported a failure. Only the keys this pass wrote are held, and only
-/// until it ends.
-fn hydrate_tracked(
+fn hydrate_provider(
   provider: &dyn C5ValueProvider,
   name: &str,
   set_data_fn: &Arc<SetDataFn>,
   data_store: &C5StoreRoot,
-  change_notifier: &ChangeNotifier,
+  change_notifier: &Arc<ChangeNotifier>,
   logger: &Arc<dyn Logger>,
 ) {
-  let written = Arc::new(Mutex::new(std::collections::HashSet::<String>::new()));
-  let recording: Box<SetDataFn> = {
-    let written = written.clone();
-    let set_data_fn = set_data_fn.clone();
-    Box::new(move |key: &str, value: C5DataValue| {
-      written.lock().insert(key.to_string());
-      set_data_fn(key, value);
-    })
-  };
-  let context = HydrateContext::new(logger.clone());
-  provider.hydrate(&*recording, true, &context);
-  drop(recording);
-  if context.failed() {
-    logger.warn(&format!("{} value provider reported a failure; keys it no longer provides are kept", name));
-    return;
-  }
-  let written = std::mem::take(&mut *written.lock());
-  let source = ConfigSource::Provider(name.to_string());
-  for key in data_store._data_store.keys_from_source(&source) {
-    if written.contains(&key) {
-      continue;
-    }
-    if let Some(old_value) = data_store._data_store.remove_data(&key) {
-      change_notifier.notify_removed(&key, old_value);
-    }
-  }
+  let context = HydrateContext::for_provider(
+    logger.clone(),
+    name,
+    data_store._data_store.clone(),
+    change_notifier.clone(),
+  );
+  provider.hydrate(&**set_data_fn, true, &context);
 }
 
 impl Drop for C5StoreMgr {
@@ -831,19 +832,8 @@ pub fn create_c5store(
       let change_notifier = change_notifier_clone.clone();
 
       Arc::new(move |key: &str, value: C5DataValue| {
-        // Check *before* setting the data
-        let old_value = data_store.get_data(key);
-
-        let needs_update = match &old_value {
-          Some(ov) => ov != &value,
-          None => true,
-        };
-
-        if needs_update {
-          // Use internal setter to avoid infinite loop if set_data called set_data
-          let _prev_val = data_store._set_data_internal(key, value.clone(), source.clone());
-
-          // Notify AFTER setting the data, passing old and new values
+        let old_value = data_store._set_data_internal(key, value.clone(), source.clone());
+        if old_value.as_ref() != Some(&value) {
           change_notifier.notify_changed(key, old_value, value);
         }
       }) as Arc<SetDataFn>

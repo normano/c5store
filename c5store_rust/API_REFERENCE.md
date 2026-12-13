@@ -198,7 +198,7 @@ Listeners registered at a key fire for changes at that key and at any descendant
 
 * `type RemovalListener = dyn Fn(&str, &str, &C5DataValue) -> () + Send + Sync`
 * Arguments: subscribed key path, key that was removed, the value it held.
-* Registered with `C5StoreRoot::subscribe_removed`. Fires for the removed key and each of its ancestors, debounced with the change notifications.
+* Registered with `C5StoreRoot::subscribe_removed`. Fires when no source holds a key any more, for the key and each of its ancestors, debounced with the change notifications.
 
 ## 5. Value Providers
 
@@ -214,7 +214,7 @@ Owns registered providers and their refresh threads. Returned by `create_c5store
 
 `name` must match the `.provider` value in the config section. Registration hydrates the provider once immediately. `refresh_period_sec` of `0` registers no timer. Dropping the manager stops every timer.
 
-Every read removes the keys the provider wrote before and did not write this time. That covers the read at registration, each timer read and `reload`. Removal listeners hear each removal. A read in which the provider called `HydrateContext::report_failure` removes nothing, so a file caught half-written keeps its keys. Nothing is held between reads: each key's source is stored beside its value, and the keys one read wrote are kept only until that read ends.
+A read never removes a key by itself. A key goes only when its provider calls `HydrateContext::remove`. `C5FileValueProvider` does that for a section whose files all read and parsed, removing the keys it holds there that the read did not write.
 
 ### C5StoreReloader
 
@@ -282,7 +282,9 @@ What a `paths` entry's variables resolve against. A struct rather than a map, so
 
 One file a section names, after its variables resolved.
 
+* `#[non_exhaustive]`
 * `path: String`, `templated: bool`, `glob: bool`
+* `fn new(path: &str, templated: bool, glob: bool) -> PathEntry`
 * `templated` decides what a missing file means: `false` ends the boot, `true` is skipped
 * `glob` is set when the path holds `*`, `?` or `[`. A glob that matches nothing is skipped
 
@@ -290,6 +292,7 @@ One file a section names, after its variables resolved.
 
 Why a provider section could not be read. Every variant names the section's key path, since a section is assembled from every config file that mentions it and the offending key is often not in the file being edited.
 
+* `#[non_exhaustive]`
 * Variants: `Missing { key_path, key }`, `NotAString { key_path, key }`, `PathAndPaths { key_path }`, `NoPath { key_path }`, `PathsNotStrings { key_path }`, `PathsEmpty { key_path }`, `UnknownVariable { key_path, variable }`, `NoVariables { key_path }`, `NotOnePathSegment { key_path, variable, value }`, `GlobOutsideBase { key_path, pattern }`
 * Implements `std::error::Error` and `Display`
 
@@ -298,14 +301,15 @@ Why a provider section could not be read. Every variant names the section's key 
 Passed to `hydrate`.
 
 * `logger: Arc<dyn Logger>`
-* `fn new(logger: Arc<dyn Logger>) -> HydrateContext`
-* `fn report_failure(&self)`: something the provider should have read could not be read or parsed. The read then removes none of the provider's earlier keys.
+* `fn new(logger: Arc<dyn Logger>) -> HydrateContext`: a context attached to no store. `keys` returns nothing and `remove` does nothing.
+* `fn keys(&self, key_path: &str) -> Vec<String>`: the keys this provider holds at `key_path` or below
+* `fn remove(&self, key: &str)`: drops this provider's value for `key`. The key then reads as the most recent value another source still holds. With none, the key is gone. Change listeners hear the value it falls back to. Removal listeners hear a key that is gone.
 * `fn push_value_to_data_store(set_data_fn: &SetDataFn, key: &str, value: C5DataValue)`: associated function, not a method. Flattens a `Map` to one `set_data_fn` call per leaf; passes anything else through unchanged.
 
 ### SetDataFn
 
 * `type SetDataFn = dyn Fn(&str, C5DataValue) + Send + Sync`
-* Passed to `hydrate` by reference. Each call writes one key. Writing a value equal to the current one is a no-op and notifies nothing.
+* Passed to `hydrate` by reference. Each call writes one key as this provider's value. A key reads as its most recent write from any source. Writing a value equal to the current one notifies nothing.
 
 ### C5RawValue
 
