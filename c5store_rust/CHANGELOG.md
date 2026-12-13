@@ -15,6 +15,7 @@ Between rolls, an entry goes under `[Unreleased]` in the section matching its ch
 - `format: auto` picks each file's format from its extension.
 - `C5FileValueProvider::default` registers the `toml` deserializer with the `toml` feature.
 - `C5StoreMgr::reload(name)` reads a provider again now.
+- `C5StoreMgr::reloader()` returns a `C5StoreReloader`, a cloneable handle that reloads a provider from any thread.
 - The store keeps each source's value for a key. A key reads as its most recent write from any source.
 - `HydrateContext::keys` lists the keys a provider holds and `HydrateContext::remove` drops one. A removed key reads as the most recent value another source still holds. With none, the key is gone. `C5StoreRoot::subscribe_removed` hears a key that is gone (`RemovalListener`).
 - `C5FileValueProvider` removes the keys it holds in a section when every file of the section read and parsed and the keys were not written, such as those of a deleted file.
@@ -29,6 +30,7 @@ Between rolls, an entry goes under `[Unreleased]` in the section matching its ch
 ### Removed
 
 ### Fixed
+- A file a section names that was gone or could not be read on a refresh panicked the refresh thread, which then never read again. After registration such a file is logged at error and its section keeps its values. At registration it still panics.
 - A secret written again with the same ciphertext, such as on a provider refresh, read as `Null`. It now decrypts to the same value and notifies nothing.
 - A changed secret notified its encrypted map. It now notifies the decrypted value.
 
