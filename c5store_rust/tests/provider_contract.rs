@@ -207,3 +207,53 @@ fn a_change_subscriber_hears_the_value_a_removed_key_falls_back_to() {
     )
   );
 }
+
+fn store_with_two_overlays() -> (
+  TempDir,
+  Arc<Mutex<Vec<(&'static str, C5DataValue)>>>,
+  Arc<Mutex<Vec<(&'static str, C5DataValue)>>>,
+  C5StoreRoot,
+  C5StoreMgr,
+) {
+  let dir = TempDir::new().unwrap();
+  fs::write(
+    dir.path().join("config.yaml"),
+    "plain:\n  level: 1\nfirst:\n  .provider: first\nsecond:\n  .provider: second\n",
+  )
+  .unwrap();
+  let first = Arc::new(Mutex::new(vec![("plain.level", C5DataValue::UInteger(2))]));
+  let second = Arc::new(Mutex::new(vec![("plain.level", C5DataValue::UInteger(3))]));
+  let mut options = C5StoreOptions::default();
+  options.change_delay_period = Some(20);
+  let (store, mut mgr) = create_c5store(vec![dir.path().join("config.yaml")], Some(options)).unwrap();
+  mgr.set_value_provider("first", OverlayProvider { script: first.clone() }, 0);
+  mgr.set_value_provider("second", OverlayProvider { script: second.clone() }, 0);
+  (dir, first, second, store, mgr)
+}
+
+#[test]
+fn removals_fall_back_through_every_source_in_write_order() {
+  let (_dir, first, second, store, mut mgr) = store_with_two_overlays();
+  assert_eq!(store.get("plain.level"), Some(C5DataValue::UInteger(3)));
+
+  second.lock().clear();
+  mgr.reload("second");
+  assert_eq!(store.get("plain.level"), Some(C5DataValue::UInteger(2)));
+
+  first.lock().clear();
+  mgr.reload("first");
+  assert_eq!(store.get("plain.level"), Some(C5DataValue::UInteger(1)));
+}
+
+#[test]
+fn a_hidden_value_its_source_removes_is_not_fallen_back_to() {
+  let (_dir, first, second, store, mut mgr) = store_with_two_overlays();
+
+  first.lock().clear();
+  mgr.reload("first");
+  assert_eq!(store.get("plain.level"), Some(C5DataValue::UInteger(3)));
+
+  second.lock().clear();
+  mgr.reload("second");
+  assert_eq!(store.get("plain.level"), Some(C5DataValue::UInteger(1)));
+}

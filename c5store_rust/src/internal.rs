@@ -43,8 +43,9 @@ pub(crate) struct C5DataStore {
   /// The hash of each key's last decrypted secret and its plaintext.
   _value_hash_cache: Arc<RwLock<HashMap<String, (Vec<u8>, Vec<u8>)>>>,
   _data: Arc<RwLock<SkipMap<NatLexOrderedString, (C5DataValue, ConfigSource)>>>,
-  /// Each source's own value for a key, oldest write first. `_data` holds the last one.
-  _held: Arc<RwLock<BTreeMap<String, Vec<(ConfigSource, C5DataValue)>>>>,
+  /// The sources holding each key, oldest write first. The last one is the value in `_data`
+  /// and carries `None`; every earlier one carries the value it is hidden behind.
+  _held: Arc<RwLock<BTreeMap<String, Vec<(ConfigSource, Option<C5DataValue>)>>>>,
 }
 
 /// What a key resolves to after a source stopped holding it, when that changed.
@@ -161,13 +162,16 @@ impl C5DataStore {
     let mut held = self._held.write();
     let holders = held.entry(key.to_string()).or_default();
     holders.retain(|(holder, _)| holder != &source);
-    holders.push((source.clone(), value.clone()));
 
     let old_value = self
       ._data
       .write()
-      .insert(NatLexOrderedString::from(key), (value.clone(), source))
+      .insert(NatLexOrderedString::from(key), (value.clone(), source.clone()))
       .map(|(old_value, _old_source)| old_value);
+    if let Some((_, hidden @ None)) = holders.last_mut() {
+      *hidden = old_value.clone();
+    }
+    holders.push((source, None));
     (old_value, value)
   }
 
@@ -192,8 +196,11 @@ impl C5DataStore {
     let position = holders.iter().position(|(holder, _)| holder == source)?;
     let was_winner = position == holders.len() - 1;
     holders.remove(position);
-    let next = holders.last().cloned();
-    if next.is_none() {
+    let next = match holders.last_mut() {
+      Some((next_source, hidden)) if was_winner => Some((next_source.clone(), hidden.take()?)),
+      _ => None,
+    };
+    if holders.is_empty() {
       held.remove(key);
     }
     if !was_winner {
