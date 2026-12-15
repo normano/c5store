@@ -7,13 +7,13 @@ use ecies_25519::{
   PublicKey as ActualEciesPublicKey,  
   StaticSecret as ActualEciesStaticSecret,
 };
-use rand_core::{CryptoRng, RngCore};
+use rand_core::{CryptoRng, Rng};
 
 pub fn encrypt_data(
   plaintext: &[u8],
   public_key: &ActualEciesPublicKey,
   algo: CryptoAlgorithm,
-  rng: &mut (impl RngCore + CryptoRng), 
+  rng: &mut (impl Rng + CryptoRng),
 ) -> Result<Vec<u8>, C5CoreError> {
   match algo {
     CryptoAlgorithm::EciesX25519 => {

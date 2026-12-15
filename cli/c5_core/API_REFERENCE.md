@@ -32,7 +32,7 @@ All fallible functions in this crate return `Result<T, C5CoreError>`.
     *   `EciesStaticSecret` (re-export of `ecies_25519::StaticSecret`)
 
 *   **Functions:**
-    *   `encrypt_data(plaintext: &[u8], public_key: &EciesPublicKey, algo: CryptoAlgorithm, rng: &mut (impl RngCore + CryptoRng)) -> Result<Vec<u8>, C5CoreError>`
+    *   `encrypt_data(plaintext: &[u8], public_key: &EciesPublicKey, algo: CryptoAlgorithm, rng: &mut (impl Rng + CryptoRng)) -> Result<Vec<u8>, C5CoreError>`
         *   Encrypts `plaintext` using the given ECIES `public_key` and `algo`.
         *   Requires a cryptographically secure random number generator `rng`.
     *   `decrypt_data(ciphertext: &[u8], private_key: &EciesStaticSecret, algo: CryptoAlgorithm) -> Result<Vec<u8>, C5CoreError>`
@@ -48,7 +48,7 @@ All fallible functions in this crate return `Result<T, C5CoreError>`.
     *   `SshKeyPair { private_key_pem: PemEncodedKey, public_key_openssh_format: String }`: Holds an SSH key pair.
 
 *   **Functions:**
-    *   `generate_c5_keypair(algo: CryptoAlgorithm, rng: &mut (impl RngCore + CryptoRng)) -> Result<KeyPair, C5CoreError>`
+    *   `generate_c5_keypair(algo: CryptoAlgorithm, rng: &mut (impl Rng + CryptoRng)) -> Result<KeyPair, C5CoreError>`
         *   Generates an ECIES key pair for c5store usage. Returns PEM-encoded keys.
     *   `generate_ssh_keypair(algo: SshKeyAlgorithm, comment_opt: Option<&str>) -> Result<SshKeyPair, C5CoreError>`
         *   Generates an SSH key pair (currently Ed25519).

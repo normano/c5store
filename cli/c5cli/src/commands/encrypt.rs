@@ -5,7 +5,6 @@ use c5_core::{
   load_ecies_private_key, load_ecies_public_key, parse_c5_secret_array, parse_path,
 };
 use clap::Args;
-use rand::SeedableRng;
 use rand::rngs::StdRng;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -166,7 +165,7 @@ pub fn handle_encrypt(args: EncryptArgs) -> Result<(), C5CoreError> {
   }
 
   // --- 4. Encrypt Plaintext (new or decrypted old value) ---
-  let mut rng = StdRng::from_os_rng();
+  let mut rng = rand::make_rng::<StdRng>();
   let new_ciphertext_bytes = encrypt_data(&plaintext_bytes, &public_key, core_algo, &mut rng)?;
   let new_b64_ciphertext = bytes_to_base64_string(&new_ciphertext_bytes);
   println!(

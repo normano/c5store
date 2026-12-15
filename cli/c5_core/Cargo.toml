@@ -1,6 +1,6 @@
 [package]
 name = "c5_core"
-version = "2.0.0"
+version = "3.0.0"
 edition = "2024"
 authors = ["Norm O <normo.pub@gmail.com>"]
 license = "MPL-2.0"
@@ -11,9 +11,10 @@ homepage = "https://github.com/normano/c5store/tree/main/cli/c5_core"
 repository = "https://github.com/normano/c5store.git"
 keywords = ["encryption", "secrets", "config", "ecies", "keygen"]
 categories = ["command-line-utilities", "config", "development-tools"]
+include = ["/src/**/*.rs", "/Cargo.toml", "/README.md", "/API_REFERENCE.md"]
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 hashlink = "0.10"
 regex = "1"
 toml_edit = "0.22"
@@ -22,13 +23,13 @@ thiserror = { workspace = true }
 yaml-rust2 = { workspace = true }
 
 # Crypto dependencies for ECIES X25519
-ecies_25519 = { version = "0.2" } 
-rand = "0.9"
-rand_core = "0.9"
+ecies_25519 = { version = "0.3" } 
+rand = "0.10"
+rand_core = "0.10"
 
 # For Ed25519 (SSH keys generation - new for CLI)
 ed25519-dalek = { package = "xs_ed25519-dalek", version = "2.1", features = ["pem", "rand_core", "std"] } 
-sshkeys = "0.3"
+sshkeys = "0.4"
 
 [dev-dependencies]
 serial_test = { workspace = true }

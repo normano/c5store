@@ -15,6 +15,9 @@ The two crates version independently, so a version heading names each crate and 
 ### Added
 
 ### Changed
+- c5_core: `generate_c5_keypair` and `encrypt_data` take a rand_core 0.10 RNG (`impl Rng + CryptoRng`). This breaks callers passing a rand 0.9 RNG.
+- c5_core: depends on rand 0.10, ecies_25519 0.3, base64 0.23 and sshkeys 0.4.
+- c5cli: depends on c5_core 3 and rand 0.10.
 
 ### Deprecated
 

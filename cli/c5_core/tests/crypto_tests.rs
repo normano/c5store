@@ -10,8 +10,7 @@ use c5_core::{
   PemEncodedKey,
 };
 use c5_core::{EciesPublicKey, EciesStaticSecret};
-use rand::rngs::{OsRng, StdRng};
-use rand::SeedableRng;
+use rand::rngs::StdRng;
 use std::fs;
 use std::path::Path;
 use tempfile::NamedTempFile;
@@ -25,7 +24,7 @@ fn create_temp_pem_file(content: &str) -> NamedTempFile {
 
 #[test]
 fn test_encrypt_decrypt_round_trip() -> Result<(), C5CoreError> {
-  let mut rng_for_gen = StdRng::from_os_rng();
+  let mut rng_for_gen = rand::make_rng::<StdRng>();
   let key_pair: KeyPair = generate_c5_keypair(CryptoAlgorithm::EciesX25519, &mut rng_for_gen)?;
 
   let pub_key_file = create_temp_pem_file(&key_pair.public.0);
@@ -36,7 +35,7 @@ fn test_encrypt_decrypt_round_trip() -> Result<(), C5CoreError> {
 
   let original_plaintext = b"Hello, c5_core crypto!";
 
-  let mut rng_for_encrypt = StdRng::from_os_rng();
+  let mut rng_for_encrypt = rand::make_rng::<StdRng>();
   let ciphertext = encrypt_data(
     original_plaintext,
     &loaded_public_key,

@@ -10,8 +10,7 @@ use ed25519_dalek::{
   pkcs8::{self, spki::der::pem::LineEnding},
   SigningKey, VerifyingKey,
 };
-use rand::{rand_core, rngs::StdRng, CryptoRng, RngCore, SeedableRng};
-use rand_core::OsRng;
+use rand_core::{CryptoRng, Rng};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CryptoAlgorithm {
@@ -31,7 +30,7 @@ pub struct KeyPair {
 /// Returns PEM-encoded public and private keys.
 pub fn generate_c5_keypair(
   algo: CryptoAlgorithm,
-  rng: &mut (impl RngCore + CryptoRng),
+  rng: &mut (impl Rng + CryptoRng),
 ) -> Result<KeyPair, C5CoreError> {
   match algo {
     CryptoAlgorithm::EciesX25519 => {
@@ -65,8 +64,9 @@ pub fn generate_ssh_keypair(algo: SshKeyAlgorithm, comment_opt: Option<&str>) ->
   match algo {
     SshKeyAlgorithm::Ed25519 => {
       use ed25519_dalek::pkcs8::EncodePrivateKey;
-      let mut csprng = StdRng::from_os_rng();
-      let signing_key: SigningKey = SigningKey::generate(&mut csprng);
+      let mut secret = ed25519_dalek::SecretKey::default();
+      rand::fill(&mut secret);
+      let signing_key = SigningKey::from_bytes(&secret);
       let verifying_key: VerifyingKey = signing_key.verifying_key();
 
       let secret_bytes: [u8; ed25519_dalek::SECRET_KEY_LENGTH] = signing_key.to_bytes();
@@ -153,6 +153,7 @@ pub fn load_ecies_private_key(key_path: &Path) -> Result<ActualEciesStaticSecret
 mod tests {
   use super::*;
   use ed25519_dalek::pkcs8::DecodePrivateKey;
+  use rand::{SeedableRng, rngs::StdRng};
   use sshkeys::PublicKey as SshPublicKeyExternal;
   use std::io::Write;
   use tempfile::NamedTempFile;

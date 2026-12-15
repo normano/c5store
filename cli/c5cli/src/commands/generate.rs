@@ -1,7 +1,6 @@
 use c5_core::{generate_c5_keypair as core_gen_c5_kp, generate_ssh_keypair as core_gen_ssh_kp, io_utils, C5CoreError};
 use clap::{Args, Subcommand};
 use rand::rngs::StdRng;
-use rand::SeedableRng;
 use std::path::PathBuf;
 
 use crate::{CliCryptoAlgorithm, CliSshKeyAlgorithm};
@@ -69,7 +68,7 @@ pub fn handle_generate_keypair(args: GenerateKeypairArgs) -> Result<(), C5CoreEr
   );
 
   let core_algo = args.algo.into();
-  let mut rng = StdRng::from_os_rng();
+  let mut rng = rand::make_rng::<StdRng>();
 
   let key_pair = core_gen_c5_kp(core_algo, &mut rng)?;
 
