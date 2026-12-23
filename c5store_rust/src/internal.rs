@@ -46,6 +46,8 @@ pub(crate) struct C5DataStore {
   /// The sources holding each key, oldest write first. The last one is the value in `_data`
   /// and carries `None`; every earlier one carries the value it is hidden behind.
   _held: Arc<RwLock<BTreeMap<String, Vec<(ConfigSource, Option<C5DataValue>)>>>>,
+  /// The key path of each secret that could not be opened and became `Null`.
+  _unopened_secrets: Arc<RwLock<Vec<String>>>,
 }
 
 /// What a key resolves to after a source stopped holding it, when that changed.
@@ -70,6 +72,7 @@ impl C5DataStore {
       _value_hash_cache: Arc::new(RwLock::new(HashMap::new())),
       _data: Arc::new(RwLock::new(SkipMap::new())),
       _held: Arc::new(RwLock::new(BTreeMap::new())),
+      _unopened_secrets: Arc::new(RwLock::new(Vec::new())),
     };
   }
 
@@ -108,6 +111,10 @@ impl C5DataStore {
     return None;
   }
 
+  pub(crate) fn unopened_secrets(&self) -> Vec<String> {
+    self._unopened_secrets.read().clone()
+  }
+
   pub fn set_data(&self, key: &str, value: C5DataValue) -> Option<C5DataValue> {
     let source = ConfigSource::Provider("UnknownProvider".to_string());
     self._set_data_internal(key, value, source).0
@@ -126,6 +133,7 @@ impl C5DataStore {
             *value = C5DataValue::Bytes(decrypted_bytes);
           } else {
             *value = C5DataValue::Null;
+            self._unopened_secrets.write().push(path_for_logging.to_string());
           }
           return;
         }

@@ -342,6 +342,7 @@ Part of `C5StoreOptions`. Implements `Default`. Under `#[cfg(not(feature = "secr
 * `secret_key_env_prefix: Option<String>` (default `Some("C5_SECRETKEY_")`): values must be base64; the name after the prefix is **lowercased** to form the key name. A variable under this prefix is never read as configuration, whether or not keys load from the environment
 * `load_credentials_from_systemd: Vec<SystemdCredential>` (default empty): **accepted and silently ignored without the `secrets_systemd` feature**
 * `load_optional_credentials_from_systemd: Vec<SystemdCredential>` (default empty): loaded as `load_credentials_from_systemd` is, except that a credential whose file is not there is skipped. One that is there and does not parse still fails the load.
+* `fail_on_unopened_secret: bool` (default `false`): when set, `create_c5store` returns `ConfigError::Message` naming every secret in the configuration files that could not be opened. A value a provider supplies later is not covered.
 
 No decryptor is registered by default. A config using a bundled one without a `secret_key_store_configure_fn` that registers it decrypts to `Null`.
 

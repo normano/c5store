@@ -451,7 +451,7 @@ options.secret_opts = SecretOptions {
 };
 ```
 
-A secret whose decryptor or key name is not registered decrypts to `C5DataValue::Null` with a warning logged, rather than failing the load. A secret that fails to decrypt does the same. Read it back as `Null` if you need to detect that.
+A secret whose decryptor or key name is not registered decrypts to `C5DataValue::Null` with a warning logged, rather than failing the load. A secret that fails to decrypt does the same. Set `secret_opts.fail_on_unopened_secret` to make `create_c5store` fail in those cases and name each secret. Read it back as `Null` if you need to detect that.
 
 `base64` is not encryption. It is there for tests and fixtures; use `xwing` for anything real.
 

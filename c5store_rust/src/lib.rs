@@ -863,6 +863,17 @@ pub fn create_c5store(
   let key_env_prefix: Option<String> = None;
   read_config_data(&config_file_paths, &data_store, &mut provided_data, options.env_case, key_env_prefix.as_deref())?;
 
+  #[cfg(feature = "secrets")]
+  if options.secret_opts.fail_on_unopened_secret {
+    let unopened = data_store.unopened_secrets();
+    if !unopened.is_empty() {
+      return Err(ConfigError::Message(format!(
+        "Secrets that could not be opened: {}",
+        unopened.join(", ")
+      )));
+    }
+  }
+
   let c5store_mgr = C5StoreMgr::new(
     root.clone(),
     logger.clone(),

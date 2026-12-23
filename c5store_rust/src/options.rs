@@ -41,6 +41,8 @@ pub struct SecretOptions {
   pub load_credentials_from_systemd: Vec<SystemdCredential>,
   /// Credentials loaded as `load_credentials_from_systemd` are, except that one whose file is not there is skipped.
   pub load_optional_credentials_from_systemd: Vec<SystemdCredential>,
+  /// Fails `create_c5store` when a secret in the configuration files cannot be opened, naming each one. Off by default: such a secret becomes `Null` with a warning.
+  pub fail_on_unopened_secret: bool,
 }
 
 #[cfg(feature = "secrets")]
@@ -54,6 +56,7 @@ impl Default for SecretOptions {
       secret_key_env_prefix: Some("C5_SECRETKEY_".to_string()),
       load_credentials_from_systemd: Vec::new(),
       load_optional_credentials_from_systemd: Vec::new(),
+      fail_on_unopened_secret: false,
     };
   }
 }

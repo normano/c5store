@@ -11,6 +11,7 @@ Between rolls, an entry goes under `[Unreleased]` in the section matching its ch
 ## [Unreleased]
 
 ### Added
+- `SecretOptions::fail_on_unopened_secret`: `create_c5store` fails when a secret in the configuration files cannot be opened and names each one. Off by default.
 - `SecretOptions::load_optional_credentials_from_systemd`: systemd credentials loaded as the required ones are, except that one whose file is not there is skipped. An app can list a key it will only have later.
 
 ### Changed
