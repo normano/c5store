@@ -11,6 +11,20 @@ Between rolls, an entry goes under `[Unreleased]` in the section matching its ch
 ## [Unreleased]
 
 ### Added
+
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [0.8.0] - 2026-12-22
+
+### Added
 - `XWingSecretDecryptor`, `MlKem768SecretDecryptor` and `MlKem1024SecretDecryptor` open the `xwing`, `mlkem768` and `mlkem1024` secrets c5cli writes.
 - A `.pem` file in `secret_keys_path` can hold an X-Wing or ML-KEM private key.
 - `KeyFormat::Pem` loads a systemd credential holding an X25519, X-Wing or ML-KEM private key. A credential that is none of them fails the load.
@@ -18,14 +32,8 @@ Between rolls, an entry goes under `[Unreleased]` in the section matching its ch
 ### Changed
 - `KeyFormat` is `#[non_exhaustive]`. A `match` on it needs a `_` arm.
 
-### Deprecated
-
-### Removed
-
 ### Fixed
 - `EciesX25519SecretDecryptor` answers `BadKeyPubPriv` for a key that is not 32 bytes. It panicked before.
-
-### Security
 
 ## [0.7.0] - 2026-12-13
 
