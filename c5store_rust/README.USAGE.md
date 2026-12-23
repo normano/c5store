@@ -451,7 +451,7 @@ options.secret_opts = SecretOptions {
 };
 ```
 
-A secret whose decryptor or key name is not registered decrypts to `C5DataValue::Null` with an error logged, rather than failing the load. Read it back as `Null` if you need to detect that.
+A secret whose decryptor or key name is not registered decrypts to `C5DataValue::Null` with a warning logged, rather than failing the load. A secret that fails to decrypt does the same. Read it back as `Null` if you need to detect that.
 
 `base64` is not encryption. It is there for tests and fixtures; use `xwing` for anything real.
 
@@ -479,7 +479,7 @@ The filename minus its last extension becomes the key name, so `my_app.pem` file
 options.secret_opts.secret_keys_path = Some(PathBuf::from("/etc/myapp/keys"));
 ```
 
-A directory that does not exist logs a warning and loads nothing. A path that exists but is not a directory is an error. Note that the extension stripped is only the last one, so `my_app.c5.key.pem` files its key under `my_app.c5.key`, not `my_app`.
+A directory that does not exist logs a warning and loads nothing. A path that exists but is not a directory is an error. Note that the extension stripped is only the last one, so `my_app.c5.pem` files its key under `my_app.c5`. That is the file `c5cli gen kp my_app` writes and the key name `c5cli encrypt` records from `my_app.c5.pub.pem`. A file named `my_app.c5.key.pem` is filed under `my_app.c5.key`, which no secret written by `c5cli encrypt` names.
 
 ### Loading keys from environment variables
 
@@ -505,7 +505,7 @@ This is the production path on Linux: the private key never sits on the filesyst
 Encrypt the key on the target host, where `myapp.private.key` is the credential name:
 
 ```sh
-cat my_app.c5.key.pem | systemd-creds encrypt - /etc/credstore.encrypted/myapp.private.key
+cat my_app.c5.pem | systemd-creds encrypt - /etc/credstore.encrypted/myapp.private.key
 ```
 
 Load it in the unit file under the same name, then `systemctl daemon-reload`:

@@ -20,11 +20,11 @@ These actions are performed on a secure machine, which could be an administrator
 Use `c5cli` to create the private key that will be protected by `systemd` and the public key for encrypting secrets.
 
 ```bash
-# This command generates two files: my_app.c5.key.pem and my_app.c5.pub.pem
+# This command generates two files: my_app.c5.pem and my_app.c5.pub.pem
 c5cli gen kp my_app
 ```
 
-*   **`my_app.c5.key.pem`**: This is the private key. You will need its contents for Step 2.
+*   **`my_app.c5.pem`**: This is the private key. You will need its contents for Step 2.
 *   **`my_app.c5.pub.pem`**: This is the public key.
 
 ### 1.2. Encrypt a Secret
@@ -40,10 +40,11 @@ After running this, your `config.yaml` will contain an entry like this:
 
 ```yaml
 database:
-  password.c5encval:
-    - "xwing"
-    - "my_app"  # This name is derived from the public key filename.
-    - "VGhlRW5jcnlwdGVkU2VjcmV0..." # This is the encrypted secret.
+  password:
+    ".c5encval":
+      - xwing
+      - my_app.c5  # The public key's file name without `.pub.pem`.
+      - "VGhlRW5jcnlwdGVkU2VjcmV0..." # This is the encrypted secret.
 ```
 
 Your `config.yaml` is now ready to be deployed. It contains no plaintext secrets.
@@ -56,7 +57,7 @@ These actions are performed on each server where your application will run.
 
 ### 2.1. Securely Transfer the Private Key
 
-Copy the contents of `my_app.c5.key.pem` to the server. For example, use `scp` and then delete the file, or copy-paste it into a terminal session.
+Copy the contents of `my_app.c5.pem` to the server. For example, use `scp` and then delete the file, or copy-paste it into a terminal session.
 
 ### 2.2. Store the Key with `systemd-creds`
 
@@ -128,7 +129,7 @@ options.secret_opts.load_credentials_from_systemd = vec![
     credential_name: "myapp.private+key".to_string(),
     
     // This MUST match the key name in your YAML's .c5encval array.
-    ref_key_name: "my_app".to_string(),
+    ref_key_name: "my_app.c5".to_string(),
     
     // This tells c5store to parse the decrypted PEM content.
     format: KeyFormat::Pem,

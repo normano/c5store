@@ -17,7 +17,7 @@ fn keys(dir: &Path, prefix: &str) -> (PathBuf, PathBuf) {
   let mut cmd = c5cli_cmd();
   cmd.current_dir(dir).arg("gen").arg("kp").arg(prefix).arg("--output-dir").arg(".");
   cmd.assert().success();
-  (dir.join(format!("{prefix}.c5.pub.pem")), dir.join(format!("{prefix}.c5.key.pem")))
+  (dir.join(format!("{prefix}.c5.pub.pem")), dir.join(format!("{prefix}.c5.pem")))
 }
 
 fn at(text: &str, format: c5_core::Format, path: &str) -> Option<c5_core::Value> {
@@ -56,7 +56,7 @@ fn round_trip(name: &str, file: &str, contents: &str, path: &str, plaintext: &st
     .arg("decrypt")
     .arg(file)
     .arg(path)
-    .arg(format!("{name}.c5.key.pem"))
+    .arg(format!("{name}.c5.pem"))
     .arg(&out)
     .arg("--config-root-dir")
     .arg(&root)

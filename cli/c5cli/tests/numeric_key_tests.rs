@@ -17,7 +17,7 @@ fn setup_keys(dir: &Path, prefix: &str) -> Result<(PathBuf, PathBuf), Box<dyn st
   cmd.assert().success();
   Ok((
     dir.join(format!("{}.c5.pub.pem", prefix)),
-    dir.join(format!("{}.c5.key.pem", prefix)),
+    dir.join(format!("{}.c5.pem", prefix)),
   ))
 }
 

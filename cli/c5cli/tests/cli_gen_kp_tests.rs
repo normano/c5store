@@ -26,11 +26,11 @@ fn test_gen_kp_default_no_args() -> Result<(), Box<dyn std::error::Error>> {
       "Generating c5store key pair with prefix 'c5key'",
     ))
     .stdout(predicate::str::contains("Public key saved to:").and(predicate::str::contains("c5key.c5.pub.pem")))
-    .stdout(predicate::str::contains("Private key saved to:").and(predicate::str::contains("c5key.c5.key.pem")))
+    .stdout(predicate::str::contains("Private key saved to:").and(predicate::str::contains("c5key.c5.pem")))
     .stdout(predicate::str::contains("c5store key pair generated successfully."));
 
   assert!(output_dir.join("c5key.c5.pub.pem").exists());
-  assert!(output_dir.join("c5key.c5.key.pem").exists());
+  assert!(output_dir.join("c5key.c5.pem").exists());
 
   Ok(())
 }
@@ -56,10 +56,10 @@ fn test_gen_kp_with_prefix_and_output_dir() -> Result<(), Box<dyn std::error::Er
       "Generating c5store key pair with prefix 'my_service_key'",
     ))
     .stdout(predicate::str::contains("my_service_key.c5.pub.pem"))
-    .stdout(predicate::str::contains("my_service_key.c5.key.pem"));
+    .stdout(predicate::str::contains("my_service_key.c5.pem"));
 
   assert!(specific_output_dir.join("my_service_key.c5.pub.pem").exists());
-  assert!(specific_output_dir.join("my_service_key.c5.key.pem").exists());
+  assert!(specific_output_dir.join("my_service_key.c5.pem").exists());
 
   Ok(())
 }
@@ -80,7 +80,7 @@ fn test_gen_kp_with_algo() -> Result<(), Box<dyn std::error::Error>> {
 
   cmd.assert().success();
   assert!(output_dir.join("algo_test_key.c5.pub.pem").exists());
-  assert!(output_dir.join("algo_test_key.c5.key.pem").exists());
+  assert!(output_dir.join("algo_test_key.c5.pem").exists());
   Ok(())
 }
 
@@ -90,7 +90,7 @@ fn test_gen_kp_force_overwrite() -> Result<(), Box<dyn std::error::Error>> {
   let output_dir = temp_dir.path();
 
   fs::write(output_dir.join("overwrite_key.c5.pub.pem"), "old pub data")?;
-  fs::write(output_dir.join("overwrite_key.c5.key.pem"), "old priv data")?;
+  fs::write(output_dir.join("overwrite_key.c5.pem"), "old priv data")?;
 
   let mut cmd = c5cli_cmd();
   cmd.current_dir(output_dir);
@@ -104,7 +104,7 @@ fn test_gen_kp_force_overwrite() -> Result<(), Box<dyn std::error::Error>> {
   assert_ne!(pub_content, "old pub data");
   assert!(pub_content.contains("-----BEGIN PUBLIC KEY-----"));
 
-  let priv_content = fs::read_to_string(output_dir.join("overwrite_key.c5.key.pem"))?;
+  let priv_content = fs::read_to_string(output_dir.join("overwrite_key.c5.pem"))?;
   assert_ne!(priv_content, "old priv data");
   assert!(priv_content.contains("-----BEGIN PRIVATE KEY-----"));
 
@@ -150,6 +150,50 @@ fn test_gen_kp_invalid_output_dir() -> Result<(), Box<dyn std::error::Error>> {
     .arg(file_as_dir_path.join("sub")); // Try to create "sub" inside a file
 
   cmd.assert().failure().stderr(predicate::str::contains("I/O error"));
+
+  Ok(())
+}
+
+/// A c5store key folder files a key under its file name without the last extension.
+fn name_a_key_folder_gives(file: &Path) -> String {
+  file.file_stem().unwrap().to_str().unwrap().to_string()
+}
+
+#[test]
+fn a_generated_private_key_file_carries_the_key_name_encrypt_records() -> Result<(), Box<dyn std::error::Error>> {
+  let temp_dir = tempdir()?;
+  let dir = temp_dir.path();
+
+  c5cli_cmd().current_dir(dir).arg("gen").arg("kp").arg("my_app").assert().success();
+
+  fs::write(dir.join("app.yaml"), "")?;
+  c5cli_cmd()
+    .arg("encrypt")
+    .arg("app.yaml")
+    .arg("my_app.c5.pub.pem")
+    .arg("database.password")
+    .arg("-v")
+    .arg("s3cret")
+    .arg("--config-root-dir")
+    .arg(dir)
+    .arg("--public-key-dir")
+    .arg(dir)
+    .arg("--commit")
+    .assert()
+    .success();
+
+  let config = fs::read_to_string(dir.join("app.yaml"))?;
+  let document = c5_core::Document::parse(config, c5_core::Format::Yaml)?;
+  let holder = document.get(&c5_core::parse_path("database.password")?)?.expect("the secret was written");
+  let recorded = c5_core::parse_c5_secret_array(holder.get(".c5encval").expect("the secret array"))?.key_name;
+
+  let private_keys: Vec<_> = fs::read_dir(dir)?
+    .map(|entry| entry.unwrap().path())
+    .filter(|path| path.extension().is_some_and(|e| e == "pem") && !path.to_str().unwrap().ends_with(".pub.pem"))
+    .collect();
+  assert_eq!(private_keys.len(), 1, "{private_keys:?}");
+  assert_eq!(name_a_key_folder_gives(&private_keys[0]), recorded);
+  assert!(fs::read_to_string(&private_keys[0])?.starts_with("-----BEGIN PRIVATE KEY-----"));
 
   Ok(())
 }

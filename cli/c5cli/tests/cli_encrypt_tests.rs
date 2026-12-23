@@ -31,7 +31,7 @@ fn setup_test_c5_keys(dir: &Path, prefix: &str) -> Result<(PathBuf, PathBuf), Bo
   cmd.assert().success();
 
   let pub_key_path = dir.join(format!("{}.c5.pub.pem", prefix));
-  let priv_key_path = dir.join(format!("{}.c5.key.pem", prefix));
+  let priv_key_path = dir.join(format!("{}.c5.pem", prefix));
   assert!(pub_key_path.exists());
   assert!(priv_key_path.exists());
   Ok((pub_key_path, priv_key_path))

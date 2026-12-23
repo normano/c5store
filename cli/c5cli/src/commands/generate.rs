@@ -76,9 +76,9 @@ pub fn handle_generate_keypair(args: GenerateKeypairArgs) -> Result<(), C5CoreEr
     std::fs::create_dir_all(&args.output_dir)?;
   }
 
-  // Suggested naming: PREFIX.c5.pub.pem and PREFIX.c5.key.pem
+  // A c5store key folder files a key under its file name without the last extension. `encrypt` records the public key's file name without `.pub.pem`. Both give PREFIX.c5.
   let pub_key_filename = format!("{}.c5.pub.pem", args.output_name_prefix);
-  let priv_key_filename = format!("{}.c5.key.pem", args.output_name_prefix);
+  let priv_key_filename = format!("{}.c5.pem", args.output_name_prefix);
 
   let pub_key_path = args.output_dir.join(pub_key_filename);
   let priv_key_path = args.output_dir.join(priv_key_filename);

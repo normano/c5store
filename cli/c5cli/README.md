@@ -69,7 +69,8 @@ c5cli gen kp [OPTIONS] [OUTPUT_NAME_PREFIX]
 
 *   `[OUTPUT_NAME_PREFIX]`: Prefix for the output key files (default: `c5key`).
     *   Public key: `<prefix>.c5.pub.pem`
-    *   Private key: `<prefix>.c5.key.pem`
+    *   Private key: `<prefix>.c5.pem`
+    *   A c5store key folder files the private key under `<prefix>.c5`, the key name `encrypt` records from the public key's file name. Keep the file's name when you put it there.
 *   `--algo <ALGORITHM>`: Cryptographic algorithm (default: `xwing`).
     *   `xwing`: post-quantum hybrid, X25519 beside ML-KEM-768.
     *   `mlkem768`, `mlkem1024`: ML-KEM alone, for a policy that requires it.
@@ -161,7 +162,7 @@ c5cli encrypt base_config.yaml service_key.c5.pub.pem certs.private_content \
 c5cli gen kp my_service_v2 --output-dir config/public_keys
 c5cli encrypt app.yaml my_service_v2.c5.pub.pem api.credentials.token \
     --reencrypt \
-    --old-private-key-file config/private_keys/my_service.c5.key.pem \
+    --old-private-key-file config/private_keys/my_service.c5.pem \
     --commit
 ```
 
@@ -189,14 +190,14 @@ c5cli decrypt [OPTIONS] <CONFIG_FILE_NAME> <KEY_PATH> <PRIVATE_KEY_FILE_NAME> [O
 **Example: Decrypting a token to stdout**
 
 ```bash
-# Assuming config/app.yaml and config/private_keys/my_service.c5.key.pem exist
-c5cli decrypt app.yaml api.credentials.token my_service.c5.key.pem --to-stdout
+# Assuming config/app.yaml and config/private_keys/my_service.c5.pem exist
+c5cli decrypt app.yaml api.credentials.token my_service.c5.pem --to-stdout
 ```
 
 **Example: Decrypting a secret to a file**
 
 ```bash
-c5cli decrypt app.yaml certs.private_content service_key.c5.key.pem /tmp/decrypted_cert.txt -y
+c5cli decrypt app.yaml certs.private_content service_key.c5.pem /tmp/decrypted_cert.txt -y
 ```
 
 ## Configuration Secret Format

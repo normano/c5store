@@ -18,7 +18,7 @@ fn setup_test_c5_keys_for_decrypt(dir: &Path, prefix: &str) -> Result<(PathBuf, 
   cmd.assert().success();
   Ok((
     dir.join(format!("{}.c5.pub.pem", prefix)),
-    dir.join(format!("{}.c5.key.pem", prefix)),
+    dir.join(format!("{}.c5.pem", prefix)),
   ))
 }
 

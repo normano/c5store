@@ -422,7 +422,7 @@ Loads every file in a directory as a key. Called by `create_c5store` when `secre
 
 * `fn load_secret_key_files(secret_keys_path: Option<&PathBuf>, secret_key_store: &mut SecretKeyStore) -> Result<(), ConfigError>`
 
-The key name is the filename with only its **last** extension removed, so `app.c5.key.pem` files a key under `app.c5.key`. Files ending `.pem` are parsed as X25519, X-Wing or ML-KEM private keys and stored as raw bytes; every other file is stored verbatim. Subdirectories, unreadable files, extensionless files and PEM files that fail to parse are logged and skipped. A path that does not exist logs a warning and returns `Ok`. A path that is not a directory returns `ConfigError::Message`.
+The key name is the filename with only its **last** extension removed, so `app.c5.pem` files a key under `app.c5` and `app.c5.key.pem` files one under `app.c5.key`. Files ending `.pem` are parsed as X25519, X-Wing or ML-KEM private keys and stored as raw bytes; every other file is stored verbatim. Subdirectories, unreadable files, extensionless files and PEM files that fail to parse are logged and skipped. A path that does not exist logs a warning and returns `Ok`. A path that is not a directory returns `ConfigError::Message`.
 
 ## 7. Serialization
 

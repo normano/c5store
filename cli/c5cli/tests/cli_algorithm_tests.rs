@@ -41,7 +41,7 @@ fn reencrypt(dir: &Path, from: &str, to: &str) -> Command {
   let mut cmd = encrypt(dir, to);
   cmd
     .args(["--reencrypt", "--old-private-key-file"])
-    .arg(format!("{from}.c5.key.pem"));
+    .arg(format!("{from}.c5.pem"));
   cmd
 }
 
@@ -50,7 +50,7 @@ fn decrypt(dir: &Path, key: &str) -> Command {
   cmd
     .current_dir(dir)
     .args(["decrypt", "app.yaml", "db.password"])
-    .arg(format!("{key}.c5.key.pem"))
+    .arg(format!("{key}.c5.pem"))
     .args(["--config-root-dir", ".", "--private-key-dir", ".", "--to-stdout"]);
   cmd
 }
