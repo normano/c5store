@@ -7,6 +7,7 @@ license = "MPL-2.0"
 
 description = "Command-line interface for c5store secret management, enabling encryption, decryption, and key generation for YAML, TOML and JSON configurations."
 readme = "README.md"
+include = ["/src/**/*.rs", "/Cargo.toml", "/README.md"]
 homepage = "https://github.com/normano/c5store/tree/main/cli/c5cli"
 repository = "https://github.com/normano/c5store.git"
 keywords = ["cli", "secrets", "config", "encryption", "keygen"]
