@@ -76,7 +76,7 @@ fn test_gen_kp_with_algo() -> Result<(), Box<dyn std::error::Error>> {
     .arg("kp")
     .arg("algo_test_key")
     .arg("--algo")
-    .arg("ecies_x25519"); // Currently only one supported by c5_core for this
+    .arg("ecies_x25519");
 
   cmd.assert().success();
   assert!(output_dir.join("algo_test_key.c5.pub.pem").exists());

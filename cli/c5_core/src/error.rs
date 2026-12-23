@@ -1,3 +1,4 @@
+use crate::keys::CryptoAlgorithm;
 use std::path::PathBuf;
 use thiserror::Error;
 use yaml_rust2::ScanError as YamlScanError;
@@ -21,6 +22,15 @@ pub enum C5CoreError {
 
   #[error("ECIES key parsing error: {0}")]
   EciesKeyParse(#[from] ecies_25519::KeyParsingError),
+
+  #[error("Post-quantum encryption error: {0}")]
+  EciesPqc(#[from] ecies_pqc::Error),
+
+  #[error("Algorithm mismatch: the key is for {key}, not {requested}")]
+  AlgorithmMismatch {
+    key: CryptoAlgorithm,
+    requested: CryptoAlgorithm,
+  },
 
   #[error("Base64 decoding error: {0}")]
   Base64Decode(#[from] base64::DecodeError),

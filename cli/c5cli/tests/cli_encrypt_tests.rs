@@ -78,7 +78,7 @@ fn test_encrypt_value_dry_run() -> Result<(), Box<dyn std::error::Error>> {
     .stdout(predicate::str::contains("  secret:"))
     .stdout(predicate::str::contains("    password:"))
     .stdout(predicate::str::contains("      \".c5encval\":"))
-    .stdout(predicate::str::contains("- ecies_x25519"))
+    .stdout(predicate::str::contains("- xwing"))
     .stdout(predicate::str::contains("- testkey_encrypt_dry_run.c5"));
 
   // Ensure original config file is unchanged
@@ -126,7 +126,7 @@ fn test_encrypt_value_commit() -> Result<(), Box<dyn std::error::Error>> {
   assert!(content.contains("  user:"));
   assert!(content.contains("    token:"));
   assert!(content.contains("      \".c5encval\":"));
-  assert!(content.contains("- ecies_x25519"));
+  assert!(content.contains("- xwing"));
   assert!(content.contains("- testkey_encrypt_commit.c5")); // Derived key name
   assert!(content.contains("- testkey_encrypt_commit.c5\n        - ")); // Part of base64
   Ok(())

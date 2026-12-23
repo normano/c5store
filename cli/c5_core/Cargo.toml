@@ -24,6 +24,7 @@ yaml-rust2 = { workspace = true }
 
 # Crypto dependencies for ECIES X25519
 ecies_25519 = { version = "0.3" } 
+ecies_pqc = { version = "0.1.1", features = ["ml-kem-768", "ml-kem-1024"] }
 rand = "0.10"
 rand_core = "0.10"
 

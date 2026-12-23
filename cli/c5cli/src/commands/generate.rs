@@ -26,7 +26,7 @@ pub enum GenCommand {
 pub struct GenerateKeypairArgs {
   #[arg(value_name = "OUTPUT_NAME_PREFIX", default_value = "c5key")]
   pub output_name_prefix: String,
-  #[arg(value_enum, long, default_value_t = CliCryptoAlgorithm::EciesX25519)]
+  #[arg(value_enum, long, default_value_t = CliCryptoAlgorithm::XWing)]
   pub algo: CliCryptoAlgorithm,
   #[arg(long, short = 'd', value_name = "OUTPUT_DIR_PATH", default_value = ".")]
   pub output_dir: PathBuf,

@@ -97,7 +97,7 @@ fn yaml_round_trips_and_keeps_the_rest_of_the_file() {
   assert_eq!(plain, "s3cr3t");
   assert!(written.starts_with("# kept\ndb:\n    host: localhost   # kept, aligned\n"), "{written}");
   assert!(written.ends_with("\ncache:\n    ttl: 60\n"), "{written}");
-  assert!(written.contains("\n    password:\n        \".c5encval\":\n            - ecies_x25519\n"), "{written}");
+  assert!(written.contains("\n    password:\n        \".c5encval\":\n            - xwing\n"), "{written}");
 }
 
 #[test]

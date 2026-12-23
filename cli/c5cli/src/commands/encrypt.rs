@@ -2,13 +2,14 @@ use c5_core::{
   C5CoreError, CryptoAlgorithm as CoreCryptoAlgo, Document, Value, base64_string_to_bytes, bytes_to_base64_string,
   decrypt_data, encrypt_data, format_c5_secret_array,
   io_utils::{read_file_to_bytes, write_string_to_file},
-  load_ecies_private_key, load_ecies_public_key, parse_c5_secret_array, parse_path,
+  load_private_key, load_public_key, parse_c5_secret_array, parse_path,
 };
 use clap::Args;
 use rand::rngs::StdRng;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::secret_algorithm;
 use crate::CliCryptoAlgorithm;
 
 #[derive(Args, Debug)]
@@ -18,7 +19,9 @@ use crate::CliCryptoAlgorithm;
     # Commit the encryption of a file's content into an array element\n\
     c5cli encrypt prod.yaml prod.pub.pem 'users[0].ssh_key' -f ~/.ssh/id_rsa.pub --commit\n\n\
     # Re-encrypt an existing secret with a new key\n\
-    c5cli encrypt app.yaml new.pub.pem app.token --reencrypt --old-private-key-file config/keys/old.key.pem --commit")]
+    c5cli encrypt app.yaml new.pub.pem app.token --reencrypt --old-private-key-file config/keys/old.key.pem --commit\n\n\
+    # Move a secret from X25519 to the hybrid X-Wing, checking both algorithms\n\
+    c5cli encrypt app.yaml new.pub.pem app.token --reencrypt --old-private-key-file config/keys/old.key.pem --old-algo ecies_x25519 --algo xwing --commit")]
 pub struct EncryptArgs {
   #[arg(value_name = "CONFIG_FILE_NAME")]
   pub config_file_name: String,
@@ -40,6 +43,9 @@ pub struct EncryptArgs {
   pub reencrypt: bool,
   #[arg(long, value_name = "OLD_PRIVATE_KEY_FILE")]
   pub old_private_key_file: Option<PathBuf>,
+  /// Algorithm of the secret being re-encrypted. Taken from the secret when left out.
+  #[arg(value_enum, long, value_name = "ALGO", requires = "reencrypt")]
+  pub old_algo: Option<CliCryptoAlgorithm>,
 
   #[arg(long, value_name = "PATH", default_value = "config")]
   pub config_root_dir: PathBuf,
@@ -49,8 +55,9 @@ pub struct EncryptArgs {
   #[arg(long)]
   pub commit: bool,
 
-  #[arg(value_enum, long, default_value_t = CliCryptoAlgorithm::EciesX25519)]
-  pub algo: CliCryptoAlgorithm,
+  /// Algorithm to encrypt with, which the public key has to be for. Taken from the key when left out.
+  #[arg(value_enum, long)]
+  pub algo: Option<CliCryptoAlgorithm>,
   #[arg(long, value_name = "SEGMENT", default_value = ".c5encval")]
   pub secret_segment: String,
   #[arg(long, value_name = "OUTPUT_FILE_PATH", requires = "commit")]
@@ -65,12 +72,12 @@ pub fn handle_encrypt(args: EncryptArgs) -> Result<(), C5CoreError> {
     ));
   }
 
-  let core_algo: CoreCryptoAlgo = args.algo.into();
   let full_config_path = args.config_root_dir.join(&args.config_file_name);
   let full_pubkey_path = args.public_key_dir.join(&args.public_key_file_name);
 
   // --- 1. Load Public Key (for new encryption or as the re-encryption target key) ---
-  let public_key = load_ecies_public_key(&full_pubkey_path)?;
+  let public_key = load_public_key(&full_pubkey_path)?;
+  let core_algo = args.algo.map_or(public_key.algorithm(), CoreCryptoAlgo::from);
   println!("Loaded public key from: {}", full_pubkey_path.display());
 
   // --- 2. Load the configuration, in whatever format it is written ---
@@ -113,7 +120,7 @@ pub fn handle_encrypt(args: EncryptArgs) -> Result<(), C5CoreError> {
     );
     println!("Using old private key from: {}", old_priv_key_path.display());
 
-    let old_private_key = load_ecies_private_key(old_priv_key_path)?;
+    let old_private_key = load_private_key(old_priv_key_path)?;
 
     let holder = document.get(&segments)?.ok_or_else(|| {
       C5CoreError::YamlNavigation(format!(
@@ -130,15 +137,7 @@ pub fn handle_encrypt(args: EncryptArgs) -> Result<(), C5CoreError> {
 
     let secret_parts = parse_c5_secret_array(existing_secret_val)?;
     let old_ciphertext_bytes = base64_string_to_bytes(&secret_parts.b64_ciphertext)?;
-    let algo_for_decryption = match secret_parts.algo_str.as_str() {
-      "ecies_x25519" => CoreCryptoAlgo::EciesX25519,
-      _ => {
-        return Err(C5CoreError::UnsupportedAlgorithm(format!(
-          "Algorithm '{}' in existing secret not supported for decryption.",
-          secret_parts.algo_str
-        )));
-      }
-    };
+    let algo_for_decryption = secret_algorithm(args.old_algo, &secret_parts)?;
     plaintext_bytes = decrypt_data(&old_ciphertext_bytes, &old_private_key, algo_for_decryption)?;
     println!(
       "Successfully decrypted existing value. Plaintext length: {} bytes.",

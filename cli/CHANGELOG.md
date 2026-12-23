@@ -13,8 +13,15 @@ The two crates version independently, so a version heading names each crate and 
 ## [Unreleased]
 
 ### Added
+- c5_core, c5cli: the `xwing` (X25519 beside ML-KEM-768), `mlkem768` and `mlkem1024` algorithms, from `ecies_pqc`.
+- c5cli: `encrypt --reencrypt` moves a secret from one algorithm to another. `--old-algo` names the old one and `--algo` the new one. Both are optional.
+- c5_core: `C5PublicKey`, `C5PrivateKey`, `load_public_key` and `load_private_key` for a key of any algorithm, `CryptoAlgorithm::name`, `from_name` and `ALL`.
 
 ### Changed
+- c5cli: `gen kp` makes an `xwing` key pair by default. `--algo ecies_x25519` makes the previous kind.
+- c5cli: `encrypt` takes the algorithm from the public key. `--algo` is checked against it.
+- c5_core: `encrypt_data` and `decrypt_data` take a `C5PublicKey` and a `C5PrivateKey`. A key for another algorithm fails with `C5CoreError::AlgorithmMismatch`.
+- c5_core: new variants on `CryptoAlgorithm` and `C5CoreError`.
 - c5_core: `generate_c5_keypair` and `encrypt_data` take a rand_core 0.10 RNG (`impl Rng + CryptoRng`). This breaks callers passing a rand 0.9 RNG.
 - c5_core: depends on rand 0.10, ecies_25519 0.3, base64 0.23 and sshkeys 0.4.
 - c5cli: depends on c5_core 3 and rand 0.10.
@@ -24,6 +31,7 @@ The two crates version independently, so a version heading names each crate and 
 ### Removed
 
 ### Fixed
+- c5cli: `decrypt --algo` no longer warns of a mismatch when the algorithm is the one the secret records.
 
 ### Security
 

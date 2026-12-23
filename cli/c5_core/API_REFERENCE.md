@@ -13,6 +13,8 @@ All fallible functions in this crate return `Result<T, C5CoreError>`.
     *   `KeyLoad(String)`: General error loading a key.
     *   `EciesOperation(ecies_25519::Error)`: Error during ECIES encryption/decryption.
     *   `EciesKeyParse(ecies_25519::KeyParsingError)`: Error parsing an ECIES key.
+    *   `EciesPqc(ecies_pqc::Error)`: Error from an X-Wing or ML-KEM key or operation.
+    *   `AlgorithmMismatch { key: CryptoAlgorithm, requested: CryptoAlgorithm }`: The key is for another algorithm than the one asked for.
     *   `Base64Decode(base64::DecodeError)`: Error decoding Base64 data.
     *   `YamlDeserialize(String)`: Error parsing a configuration document, whichever format it is written in.
     *   `YamlSerialize(String)`: Error rendering a value into a document.
@@ -27,16 +29,23 @@ All fallible functions in this crate return `Result<T, C5CoreError>`.
 
 *   **Types:**
     *   `CryptoAlgorithm`: Enum for c5store crypto algorithms.
-        *   `EciesX25519`
+        *   `EciesX25519`, `XWing` (X25519 beside ML-KEM-768), `MlKem768`, `MlKem1024`
+        *   `ALL: [CryptoAlgorithm; 4]`
+        *   `name(self) -> &'static str`: `"ecies_x25519"`, `"xwing"`, `"mlkem768"` or `"mlkem1024"`, as a secret array records it. `Display` prints the same.
+        *   `from_name(name: &str) -> Option<CryptoAlgorithm>`
+    *   `C5PublicKey`, `C5PrivateKey`: A key of any algorithm, with one variant for each `CryptoAlgorithm`.
+        *   `algorithm(&self) -> CryptoAlgorithm`
+        *   `From<EciesPublicKey>` and `From<EciesStaticSecret>`
+    *   `SEALED_CONTEXT: &[u8] = b"c5encval"`: The associated data of every `XWing`, `MlKem768` and `MlKem1024` secret.
     *   `EciesPublicKey` (re-export of `ecies_25519::PublicKey`)
     *   `EciesStaticSecret` (re-export of `ecies_25519::StaticSecret`)
 
 *   **Functions:**
-    *   `encrypt_data(plaintext: &[u8], public_key: &EciesPublicKey, algo: CryptoAlgorithm, rng: &mut (impl Rng + CryptoRng)) -> Result<Vec<u8>, C5CoreError>`
-        *   Encrypts `plaintext` using the given ECIES `public_key` and `algo`.
+    *   `encrypt_data(plaintext: &[u8], public_key: &C5PublicKey, algo: CryptoAlgorithm, rng: &mut (impl Rng + CryptoRng)) -> Result<Vec<u8>, C5CoreError>`
+        *   Encrypts `plaintext` using `public_key`. Fails with `AlgorithmMismatch` when the key is not for `algo`.
         *   Requires a cryptographically secure random number generator `rng`.
-    *   `decrypt_data(ciphertext: &[u8], private_key: &EciesStaticSecret, algo: CryptoAlgorithm) -> Result<Vec<u8>, C5CoreError>`
-        *   Decrypts `ciphertext` using the given ECIES `private_key` and `algo`.
+    *   `decrypt_data(ciphertext: &[u8], private_key: &C5PrivateKey, algo: CryptoAlgorithm) -> Result<Vec<u8>, C5CoreError>`
+        *   Decrypts `ciphertext` using `private_key`. Fails with `AlgorithmMismatch` when the key is not for `algo`.
 
 ## Key Management (`keys.rs`)
 
@@ -49,10 +58,14 @@ All fallible functions in this crate return `Result<T, C5CoreError>`.
 
 *   **Functions:**
     *   `generate_c5_keypair(algo: CryptoAlgorithm, rng: &mut (impl Rng + CryptoRng)) -> Result<KeyPair, C5CoreError>`
-        *   Generates an ECIES key pair for c5store usage. Returns PEM-encoded keys.
+        *   Generates a key pair for `algo`. Returns PEM-encoded keys.
     *   `generate_ssh_keypair(algo: SshKeyAlgorithm, comment_opt: Option<&str>) -> Result<SshKeyPair, C5CoreError>`
         *   Generates an SSH key pair (currently Ed25519).
         *   Private key is PEM-encoded PKCS#8. Public key is in OpenSSH format.
+    *   `load_public_key(key_path: &Path) -> Result<C5PublicKey, C5CoreError>`
+        *   Loads a public key of any algorithm from a PEM file. The file says which algorithm it is for.
+    *   `load_private_key(key_path: &Path) -> Result<C5PrivateKey, C5CoreError>`
+        *   Loads a private key of any algorithm from a PEM file.
     *   `load_ecies_public_key(key_path: &Path) -> Result<EciesPublicKey, C5CoreError>`
         *   Loads an ECIES public key from a PEM file at `key_path`.
     *   `load_ecies_private_key(key_path: &Path) -> Result<EciesStaticSecret, C5CoreError>`

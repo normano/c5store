@@ -36,14 +36,10 @@ pub fn format_c5_secret_array(
   public_key_file_name: &str,
   b64_ciphertext: String,
 ) -> Result<Value, C5CoreError> {
-  let algo_str = match algo {
-    CryptoAlgorithm::EciesX25519 => "ecies_x25519".to_string(),
-  };
-
   let key_name = derive_key_name_from_filename(public_key_file_name);
 
   Ok(Value::Array(vec![
-    Value::String(algo_str),
+    Value::String(algo.name().to_string()),
     Value::String(key_name),
     Value::String(b64_ciphertext),
   ]))

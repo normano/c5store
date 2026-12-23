@@ -1,13 +1,14 @@
 use atty;
 use c5_core::{
-  C5CoreError, CryptoAlgorithm as CoreCryptoAlgo, Document, base64_string_to_bytes, decrypt_data,
-  io_utils::write_bytes_to_file, load_ecies_private_key, parse_c5_secret_array, parse_path,
+  C5CoreError, Document, base64_string_to_bytes, decrypt_data,
+  io_utils::write_bytes_to_file, load_private_key, parse_c5_secret_array, parse_path,
 };
 use clap::Args;
 use std::fs;
 use std::io::{self, Write as IoWrite};
 use std::path::PathBuf;
 
+use super::secret_algorithm;
 use crate::CliCryptoAlgorithm;
 
 #[derive(Args, Debug)]
@@ -57,7 +58,7 @@ pub fn handle_decrypt(args: DecryptArgs) -> Result<(), C5CoreError> {
   println!("Using private key from: {}", full_privkey_path.display());
 
   // --- 1. Load Private Key ---
-  let private_key = load_ecies_private_key(&full_privkey_path)?;
+  let private_key = load_private_key(&full_privkey_path)?;
 
   // --- 2. Load the configuration, in whatever format it is written ---
   if !full_config_path.exists() {
@@ -98,30 +99,7 @@ pub fn handle_decrypt(args: DecryptArgs) -> Result<(), C5CoreError> {
   );
 
   // --- 3. Determine Algorithm and Decrypt ---
-  let effective_core_algo = match args.algo {
-    Some(cli_algo) => {
-      let core_algo_from_cli: CoreCryptoAlgo = cli_algo.into();
-      let algo_str_from_cli = format!("{:?}", core_algo_from_cli)
-        .to_lowercase()
-        .replace("corecryptoalgo::", ""); // hacky way to get string
-      if algo_str_from_cli != secret_parts.algo_str.to_lowercase() {
-        println!(
-          "[Warning] CLI specified algorithm ({:?}) mismatches algorithm in secret ('{}'). Using CLI override.",
-          core_algo_from_cli, secret_parts.algo_str
-        );
-      }
-      core_algo_from_cli
-    }
-    None => match secret_parts.algo_str.as_str() {
-      "ecies_x25519" => CoreCryptoAlgo::EciesX25519,
-      _ => {
-        return Err(C5CoreError::UnsupportedAlgorithm(format!(
-          "Algorithm '{}' found in secret is not supported for decryption.",
-          secret_parts.algo_str
-        )));
-      }
-    },
-  };
+  let effective_core_algo = secret_algorithm(args.algo, &secret_parts)?;
 
   let ciphertext_bytes = base64_string_to_bytes(&secret_parts.b64_ciphertext)?;
   let decrypted_bytes = decrypt_data(&ciphertext_bytes, &private_key, effective_core_algo)?;

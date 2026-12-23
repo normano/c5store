@@ -9,13 +9,13 @@ This tool leverages the `c5_core` library for its underlying cryptographic and d
 *   **Encrypt:**
     *   Encrypt string values or the content of files.
     *   Store encrypted secrets as `.c5encval` arrays, in YAML, TOML or JSON.
-    *   Re-encrypt existing secrets with new keys.
+    *   Re-encrypt existing secrets with new keys, including keys for another algorithm.
     *   Dry-run mode to preview changes.
 *   **Decrypt:**
     *   Decrypt secrets stored in the c5store format, from any of those files.
     *   Output decrypted content to a file or stdout.
 *   **Generate Keys:**
-    *   Generate ECIES X25519 key pairs (PEM format) for use with c5store secrets.
+    *   Generate X-Wing, ML-KEM and ECIES X25519 key pairs (PEM format) for use with c5store secrets.
     *   Generate Ed25519 SSH key pairs (private key in PKCS#8 PEM, public key in OpenSSH format).
 
 ## Installation
@@ -59,7 +59,7 @@ c5cli <COMMAND> --help
 
 ### 1. Generating Key Pairs (`gen`)
 
-#### Generate c5store ECIES Key Pair
+#### Generate c5store Key Pair
 
 Used for encrypting and decrypting c5store secrets.
 
@@ -70,7 +70,10 @@ c5cli gen kp [OPTIONS] [OUTPUT_NAME_PREFIX]
 *   `[OUTPUT_NAME_PREFIX]`: Prefix for the output key files (default: `c5key`).
     *   Public key: `<prefix>.c5.pub.pem`
     *   Private key: `<prefix>.c5.key.pem`
-*   `--algo <ALGORITHM>`: Cryptographic algorithm (default: `ecies_x25519`).
+*   `--algo <ALGORITHM>`: Cryptographic algorithm (default: `xwing`).
+    *   `xwing`: post-quantum hybrid, X25519 beside ML-KEM-768.
+    *   `mlkem768`, `mlkem1024`: ML-KEM alone, for a policy that requires it.
+    *   `ecies_x25519`: X25519 alone. The only one a c5store without the `xwing` decryptor opens.
 *   `-d, --output-dir <PATH>`: Directory to save the keys (default: current directory).
 *   `-y, --force`: Overwrite existing key files.
 
@@ -127,6 +130,8 @@ c5cli encrypt [OPTIONS] <CONFIG_FILE_NAME> <PUBLIC_KEY_FILE_NAME> <KEY_PATH>
     *   `--encoding <ENCODING>`: Encoding of the input file if it's text (default: `utf8`). For binary files, encoding is usually ignored.
 *   `--reencrypt`: Re-encrypt an existing secret at `<KEY_PATH>`. Requires `--old-private-key-file`.
     *   `--old-private-key-file <OLD_PRIVATE_KEY_FILE>`: Path to the old private key needed to decrypt the existing secret.
+    *   `--old-algo <ALGO>`: Algorithm of the existing secret. Taken from the secret when left out.
+*   `--algo <ALGO>`: Algorithm to encrypt with. Taken from the public key when left out. A key for another algorithm is refused.
 
 **Output Options:**
 
@@ -149,6 +154,18 @@ c5cli encrypt base_config.yaml service_key.c5.pub.pem certs.private_content \
     --commit \
     --output-file config/production.yaml
 ```
+
+**Example: Moving a secret from X25519 to X-Wing**
+
+```bash
+c5cli gen kp my_service_v2 --output-dir config/public_keys
+c5cli encrypt app.yaml my_service_v2.c5.pub.pem api.credentials.token \
+    --reencrypt \
+    --old-private-key-file config/private_keys/my_service.c5.key.pem \
+    --commit
+```
+
+Add `--old-algo ecies_x25519 --algo xwing` to have both algorithms checked. The value encrypted with the old key stays readable in the file's history to anyone who breaks that key, so change the secret itself when that matters.
 
 ### 3. Decrypting Secrets (`decrypt`)
 

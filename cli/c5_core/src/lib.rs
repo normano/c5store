@@ -9,10 +9,10 @@ pub mod value;
 
 pub use ecies_25519::{PublicKey as EciesPublicKey, StaticSecret as EciesStaticSecret};
 pub use error::C5CoreError;
-pub use crypto_ops::{encrypt_data, decrypt_data};
+pub use crypto_ops::{encrypt_data, decrypt_data, SEALED_CONTEXT};
 pub use keys::{
   generate_c5_keypair, generate_ssh_keypair, load_ecies_public_key, load_ecies_private_key,
-  CryptoAlgorithm,
+  load_private_key, load_public_key, C5PrivateKey, C5PublicKey, CryptoAlgorithm,
   KeyPair, PemEncodedKey, SshKeyAlgorithm, SshKeyPair,
 };
 pub use io_utils::{

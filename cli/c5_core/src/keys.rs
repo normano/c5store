@@ -1,5 +1,5 @@
 
-use std::{fs, io::Write, path::Path};
+use std::{fmt, fs, io::Write, path::Path};
 
 use crate::error::C5CoreError;
 use base64::{prelude::BASE64_STANDARD, Engine};
@@ -10,11 +10,93 @@ use ed25519_dalek::{
   pkcs8::{self, spki::der::pem::LineEnding},
   SigningKey, VerifyingKey,
 };
+use ecies_pqc::{
+  MlKem1024PublicKey, MlKem1024SecretKey, MlKem768PublicKey, MlKem768SecretKey, SecretKey, Suite, XWingPublicKey,
+  XWingSecretKey,
+};
 use rand_core::{CryptoRng, Rng};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CryptoAlgorithm {
   EciesX25519,
+  /// X25519 beside ML-KEM-768.
+  XWing,
+  MlKem768,
+  MlKem1024,
+}
+
+impl CryptoAlgorithm {
+  pub const ALL: [CryptoAlgorithm; 4] = [Self::EciesX25519, Self::XWing, Self::MlKem768, Self::MlKem1024];
+
+  /// The name a c5store secret array records.
+  pub const fn name(self) -> &'static str {
+    match self {
+      Self::EciesX25519 => "ecies_x25519",
+      Self::XWing => "xwing",
+      Self::MlKem768 => "mlkem768",
+      Self::MlKem1024 => "mlkem1024",
+    }
+  }
+
+  pub fn from_name(name: &str) -> Option<Self> {
+    Self::ALL.into_iter().find(|algo| algo.name() == name)
+  }
+}
+
+impl fmt::Display for CryptoAlgorithm {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.name())
+  }
+}
+
+#[derive(Clone)]
+pub enum C5PublicKey {
+  EciesX25519(ActualEciesPublicKey),
+  XWing(XWingPublicKey),
+  MlKem768(MlKem768PublicKey),
+  MlKem1024(MlKem1024PublicKey),
+}
+
+impl C5PublicKey {
+  pub fn algorithm(&self) -> CryptoAlgorithm {
+    match self {
+      Self::EciesX25519(_) => CryptoAlgorithm::EciesX25519,
+      Self::XWing(_) => CryptoAlgorithm::XWing,
+      Self::MlKem768(_) => CryptoAlgorithm::MlKem768,
+      Self::MlKem1024(_) => CryptoAlgorithm::MlKem1024,
+    }
+  }
+}
+
+impl From<ActualEciesPublicKey> for C5PublicKey {
+  fn from(key: ActualEciesPublicKey) -> Self {
+    Self::EciesX25519(key)
+  }
+}
+
+#[derive(Clone)]
+pub enum C5PrivateKey {
+  EciesX25519(ActualEciesStaticSecret),
+  XWing(XWingSecretKey),
+  MlKem768(MlKem768SecretKey),
+  MlKem1024(MlKem1024SecretKey),
+}
+
+impl C5PrivateKey {
+  pub fn algorithm(&self) -> CryptoAlgorithm {
+    match self {
+      Self::EciesX25519(_) => CryptoAlgorithm::EciesX25519,
+      Self::XWing(_) => CryptoAlgorithm::XWing,
+      Self::MlKem768(_) => CryptoAlgorithm::MlKem768,
+      Self::MlKem1024(_) => CryptoAlgorithm::MlKem1024,
+    }
+  }
+}
+
+impl From<ActualEciesStaticSecret> for C5PrivateKey {
+  fn from(key: ActualEciesStaticSecret) -> Self {
+    Self::EciesX25519(key)
+  }
 }
 
 #[derive(Debug, Clone)]
@@ -26,7 +108,7 @@ pub struct KeyPair {
   pub private: PemEncodedKey,
 }
 
-/// Generates a key pair for the specified c5store algorithm (currently only ECIES X25519).
+/// Generates a key pair for the specified c5store algorithm.
 /// Returns PEM-encoded public and private keys.
 pub fn generate_c5_keypair(
   algo: CryptoAlgorithm,
@@ -46,7 +128,18 @@ pub fn generate_c5_keypair(
         private: private_pem,
       })
     }
+    CryptoAlgorithm::XWing => generate_pqc_keypair::<ecies_pqc::XWing>(rng),
+    CryptoAlgorithm::MlKem768 => generate_pqc_keypair::<ecies_pqc::MlKem768>(rng),
+    CryptoAlgorithm::MlKem1024 => generate_pqc_keypair::<ecies_pqc::MlKem1024>(rng),
   }
+}
+
+fn generate_pqc_keypair<S: Suite>(rng: &mut (impl Rng + CryptoRng)) -> Result<KeyPair, C5CoreError> {
+  let secret = SecretKey::<S>::generate_with_rng(rng)?;
+  Ok(KeyPair {
+    public: PemEncodedKey(secret.public_key().to_pem()),
+    private: PemEncodedKey(secret.to_pem().to_string()),
+  })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,6 +240,60 @@ pub fn load_ecies_private_key(key_path: &Path) -> Result<ActualEciesStaticSecret
     source: e,
   })?;
   ecies_25519::parse_private_key(&key_bytes).map_err(C5CoreError::from)
+}
+
+/// Loads a public key of any c5store algorithm, which the file itself names.
+pub fn load_public_key(key_path: &Path) -> Result<C5PublicKey, C5CoreError> {
+  let not_x25519 = match load_ecies_public_key(key_path) {
+    Ok(key) => return Ok(key.into()),
+    Err(e @ C5CoreError::IoWithPath { .. }) => return Err(e),
+    Err(e) => e,
+  };
+  let Ok(pem) = fs::read_to_string(key_path) else {
+    return Err(not_x25519);
+  };
+  first_suite(
+    [
+      XWingPublicKey::from_pem(&pem).map(C5PublicKey::XWing),
+      MlKem768PublicKey::from_pem(&pem).map(C5PublicKey::MlKem768),
+      MlKem1024PublicKey::from_pem(&pem).map(C5PublicKey::MlKem1024),
+    ],
+    not_x25519,
+  )
+}
+
+/// Loads a private key of any c5store algorithm, which the file itself names.
+pub fn load_private_key(key_path: &Path) -> Result<C5PrivateKey, C5CoreError> {
+  let not_x25519 = match load_ecies_private_key(key_path) {
+    Ok(key) => return Ok(key.into()),
+    Err(e @ C5CoreError::IoWithPath { .. }) => return Err(e),
+    Err(e) => e,
+  };
+  let Ok(pem) = fs::read_to_string(key_path) else {
+    return Err(not_x25519);
+  };
+  first_suite(
+    [
+      XWingSecretKey::from_pem(&pem).map(C5PrivateKey::XWing),
+      MlKem768SecretKey::from_pem(&pem).map(C5PrivateKey::MlKem768),
+      MlKem1024SecretKey::from_pem(&pem).map(C5PrivateKey::MlKem1024),
+    ],
+    not_x25519,
+  )
+}
+
+/// `InvalidKeyEncoding` is how a suite refuses another suite's key. Any other error is about the suite's own key.
+fn first_suite<K>(
+  attempts: [Result<K, ecies_pqc::Error>; 3],
+  unrecognised: C5CoreError,
+) -> Result<K, C5CoreError> {
+  for attempt in attempts {
+    match attempt {
+      Err(ecies_pqc::Error::InvalidKeyEncoding) => {}
+      settled => return Ok(settled?),
+    }
+  }
+  Err(unrecognised)
 }
 
 #[cfg(test)]

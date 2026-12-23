@@ -8,12 +8,22 @@ mod commands;
 pub enum CliCryptoAlgorithm {
   #[clap(name = "ecies_x25519")]
   EciesX25519,
+  /// Hybrid: X25519 beside ML-KEM-768
+  #[clap(name = "xwing")]
+  XWing,
+  #[clap(name = "mlkem768")]
+  MlKem768,
+  #[clap(name = "mlkem1024")]
+  MlKem1024,
 }
 
 impl From<CliCryptoAlgorithm> for CoreCryptoAlgo {
   fn from(cli_algo: CliCryptoAlgorithm) -> Self {
     match cli_algo {
       CliCryptoAlgorithm::EciesX25519 => CoreCryptoAlgo::EciesX25519,
+      CliCryptoAlgorithm::XWing => CoreCryptoAlgo::XWing,
+      CliCryptoAlgorithm::MlKem768 => CoreCryptoAlgo::MlKem768,
+      CliCryptoAlgorithm::MlKem1024 => CoreCryptoAlgo::MlKem1024,
     }
   }
 }
