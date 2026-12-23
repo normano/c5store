@@ -165,3 +165,29 @@ fn decrypt_names_the_algorithms_when_the_key_is_for_another() {
     .failure()
     .stderr(predicate::str::contains("xwing").and(predicate::str::contains("ecies_x25519")));
 }
+
+#[test]
+fn a_committed_reencrypt_says_the_old_ciphertext_stays_in_git_history() {
+  let dir = workspace();
+  encrypt(dir.path(), "ecies_x25519").args(["-v", "s3cret"]).assert().success().stdout(predicate::str::contains("git history").not());
+
+  reencrypt(dir.path(), "ecies_x25519", "xwing")
+    .assert()
+    .success()
+    .stdout(predicate::str::contains("old ciphertext is still in this file's git history"))
+    .stdout(predicate::str::contains("git gc --prune=now"))
+    .stdout(predicate::str::contains("change the secret's value"));
+}
+
+#[test]
+fn a_dry_run_reencrypt_gives_no_git_history_note() {
+  let dir = workspace();
+  encrypt(dir.path(), "ecies_x25519").args(["-v", "s3cret"]).assert().success();
+
+  let mut cmd = c5cli_cmd();
+  cmd
+    .current_dir(dir.path())
+    .args(["encrypt", "app.yaml", "xwing.c5.pub.pem", "db.password", "--config-root-dir", ".", "--public-key-dir", "."])
+    .args(["--reencrypt", "--old-private-key-file", "ecies_x25519.c5.pem"]);
+  cmd.assert().success().stdout(predicate::str::contains("git history").not());
+}

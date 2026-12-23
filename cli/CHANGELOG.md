@@ -13,6 +13,7 @@ The two crates version independently, so a version heading names each crate and 
 ## [Unreleased]
 
 ### Added
+- c5cli: a committed `encrypt --reencrypt` ends with a note that the old ciphertext stays in git history and how to remove it.
 
 ### Changed
 

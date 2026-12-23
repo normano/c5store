@@ -64,6 +64,8 @@ pub struct EncryptArgs {
   pub output_file: Option<PathBuf>,
 }
 
+const REENCRYPT_HISTORY_NOTE: &str = "\nNote: the old ciphertext is still in this file's git history, where the old key still opens it.\nTo remove it, rewrite the history that holds it (for example with git filter-repo), expire the reflog,\nrun `git gc --prune=now` in every copy you control and force-push.\nA copy made before that still holds it, so change the secret's value if it has to outlast the old key.";
+
 pub fn handle_encrypt(args: EncryptArgs) -> Result<(), C5CoreError> {
   // --- 0. Input Validation (Initial check, more specific handled by clap) ---
   if !args.reencrypt && args.value_to_encrypt.is_none() && args.file_to_encrypt.is_none() {
@@ -206,6 +208,9 @@ pub fn handle_encrypt(args: EncryptArgs) -> Result<(), C5CoreError> {
     }
     write_string_to_file(write_path, &output_text, true)?;
     println!("Encrypted secret successfully committed.");
+    if args.reencrypt {
+      println!("{REENCRYPT_HISTORY_NOTE}");
+    }
   } else {
     println!("\n----- DRY RUN - Encrypt -----");
     println!("Target configuration file would be: {}", full_config_path.display());

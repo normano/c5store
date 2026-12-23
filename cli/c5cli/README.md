@@ -166,6 +166,8 @@ c5cli encrypt app.yaml my_service_v2.c5.pub.pem api.credentials.token \
     --commit
 ```
 
+A committed re-encrypt ends with a note: the old ciphertext stays in the file's git history, where the old key still opens it. Rewrite that history, expire the reflog, run `git gc --prune=now` in every copy you control and force-push. A copy made before that still holds it, so change the secret's value if it has to outlast the old key.
+
 Add `--old-algo ecies_x25519 --algo xwing` to have both algorithms checked. The value encrypted with the old key stays readable in the file's history to anyone who breaks that key, so change the secret itself when that matters.
 
 ### 3. Decrypting Secrets (`decrypt`)
