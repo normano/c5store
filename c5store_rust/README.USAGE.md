@@ -534,6 +534,16 @@ options.secret_opts.load_credentials_from_systemd = vec![SystemdCredential {
 
 Two failure modes are worth knowing. Without the `secrets_systemd` feature this list is accepted and then ignored, with no key loaded and no error; check the feature first when secrets decrypt to `Null` in production. And when the feature is on but `CREDENTIALS_DIRECTORY` is unset, meaning the unit has no `LoadCredential=`, the store logs a warning and carries on. A credential that is named but unreadable or unparseable does fail the load.
 
+A credential the app may not have yet goes in `load_optional_credentials_from_systemd`. It is loaded the same way when its file is there and skipped when it is not, so an app can list the key of an algorithm it is moving to before that key is deployed:
+
+```rust
+options.secret_opts.load_optional_credentials_from_systemd = vec![SystemdCredential {
+  credential_name: "myapp.private.key.xwing".to_string(),
+  ref_key_name: "my_app.xwing".to_string(),
+  format: KeyFormat::Pem,
+}];
+```
+
 ## Loading Sections Through Value Providers
 
 A provider fills a config section from somewhere outside the config files. Mark the section with `.provider` naming the provider, then register an implementation under that name.

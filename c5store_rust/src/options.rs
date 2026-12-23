@@ -39,6 +39,8 @@ pub struct SecretOptions {
   pub load_secret_keys_from_env: bool,
   pub secret_key_env_prefix: Option<String>, // e.g., "C5_SECRETKEY_"
   pub load_credentials_from_systemd: Vec<SystemdCredential>,
+  /// Credentials loaded as `load_credentials_from_systemd` are, except that one whose file is not there is skipped.
+  pub load_optional_credentials_from_systemd: Vec<SystemdCredential>,
 }
 
 #[cfg(feature = "secrets")]
@@ -51,6 +53,7 @@ impl Default for SecretOptions {
       load_secret_keys_from_env: false,
       secret_key_env_prefix: Some("C5_SECRETKEY_".to_string()),
       load_credentials_from_systemd: Vec::new(),
+      load_optional_credentials_from_systemd: Vec::new(),
     };
   }
 }

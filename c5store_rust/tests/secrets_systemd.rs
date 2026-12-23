@@ -123,3 +123,67 @@ fn a_credential_that_is_not_valid_pem_fails_the_load() {
 
   assert!(result.is_err());
 }
+
+fn options_with_optional_credential(credential_name: &str, format: KeyFormat) -> C5StoreOptions {
+  let mut options = options_with_credential("myapp.private.key", KeyFormat::Raw);
+  options.secret_opts.load_optional_credentials_from_systemd = vec![SystemdCredential {
+    credential_name: credential_name.to_string(),
+    ref_key_name: "my_other_key".to_string(),
+    format,
+  }];
+  options
+}
+
+const TWO_SECRETS_CONFIG: &str =
+  "a_secret:\n  .c5encval: [\"base64\", \"my_key\", \"YWJjZA==\"]\nanother_secret:\n  .c5encval: [\"base64\", \"my_other_key\", \"ZWZnaA==\"]\n";
+
+/// Loads `TWO_SECRETS_CONFIG` with the required credential present and whichever `extra` credential files are given.
+fn load_with(extra: &[(&str, &[u8])], options: C5StoreOptions) -> Result<c5store::C5StoreRoot, c5store::error::ConfigError> {
+  let dir = TempDir::new().unwrap();
+  let config = dir.path().join("config.yaml");
+  fs::write(&config, TWO_SECRETS_CONFIG).unwrap();
+  let creds = dir.path().join("creds");
+  fs::create_dir(&creds).unwrap();
+  fs::write(creds.join("myapp.private.key"), b"dummy").unwrap();
+  for (name, content) in extra {
+    fs::write(creds.join(name), content).unwrap();
+  }
+
+  unsafe {
+    env::set_var("CREDENTIALS_DIRECTORY", &creds);
+  }
+  let store = create_c5store(vec![config], Some(options));
+  unsafe {
+    env::remove_var("CREDENTIALS_DIRECTORY");
+  }
+  store.map(|(store, _mgr)| store)
+}
+
+#[test]
+#[serial]
+fn an_optional_credential_that_is_there_is_loaded_as_a_key() {
+  let options = options_with_optional_credential("myapp.other.key", KeyFormat::Raw);
+  let store = load_with(&[("myapp.other.key", b"dummy")], options).unwrap();
+
+  assert_eq!(store.get("a_secret"), Some(C5DataValue::Bytes(b"abcd".to_vec())));
+  assert_eq!(store.get("another_secret"), Some(C5DataValue::Bytes(b"efgh".to_vec())));
+}
+
+#[test]
+#[serial]
+fn an_optional_credential_that_is_not_there_is_skipped() {
+  let options = options_with_optional_credential("myapp.other.key", KeyFormat::Raw);
+  let store = load_with(&[], options).unwrap();
+
+  assert_eq!(store.get("a_secret"), Some(C5DataValue::Bytes(b"abcd".to_vec())));
+  assert_eq!(store.get("another_secret"), Some(C5DataValue::Null));
+}
+
+#[test]
+#[serial]
+fn an_optional_credential_that_does_not_parse_fails_the_load() {
+  let options = options_with_optional_credential("myapp.other.key", KeyFormat::Pem);
+  let loaded = load_with(&[("myapp.other.key", b"not a pem key")], options);
+
+  assert!(loaded.is_err());
+}

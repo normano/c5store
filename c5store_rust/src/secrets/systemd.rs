@@ -50,66 +50,90 @@ pub(crate) fn load_systemd_credentials(
   options: &SecretOptions,
   secret_key_store: &mut SecretKeyStore,
 ) -> Result<(), ConfigError> {
-  if options.load_credentials_from_systemd.is_empty() {
+  let required = &options.load_credentials_from_systemd;
+  let optional = &options.load_optional_credentials_from_systemd;
+  if required.is_empty() && optional.is_empty() {
     return Ok(());
   }
 
-  match env::var("CREDENTIALS_DIRECTORY") {
-    Ok(cred_dir) => {
-      let base_cred_path = PathBuf::from(cred_dir);
-      for cred_config in &options.load_credentials_from_systemd {
-        let credential_path = base_cred_path.join(&cred_config.credential_name);
-
-        match fs::read(&credential_path) {
-          Ok(mut key_bytes) => {
-
-            match &cred_config.format {
-              KeyFormat::Raw => {}
-              KeyFormat::Pem => {
-                key_bytes = super::parse_key_file(&key_bytes).map_err(|e| {
-                  ConfigError::Message(format!(
-                    "Failed to parse PEM credential '{}' from systemd path {:?}: {}",
-                    cred_config.credential_name, credential_path, e
-                  ))
-                })?;
-              }
-              KeyFormat::PemX25519 => {
-                match parse_private_key(&key_bytes) {
-                  Ok(parsed_key) => {
-                    key_bytes = parsed_key.to_bytes().to_vec();
-                  }
-                  Err(e) => {
-                    return Err(ConfigError::Message(format!(
-                      "Failed to parse PEM credential '{}' from systemd path {:?}: {}",
-                      cred_config.credential_name, credential_path, e
-                    )));
-                  }
-                }
-              }
-            }
-
-            log::info!(
-              "[Secrets] Loaded systemd credential '{}' as key '{}' (format: {:?})",
-              cred_config.credential_name, cred_config.ref_key_name, cred_config.format
-            );
-            secret_key_store.set_key(&cred_config.ref_key_name, key_bytes);
-          }
-          Err(e) => {
-            return Err(ConfigError::IoError {
-              path: credential_path,
-              source: e,
-            });
-          }
-        }
-      }
-    }
-    Err(_) => {
+  let Ok(cred_dir) = env::var("CREDENTIALS_DIRECTORY") else {
+    if !required.is_empty() {
       log::warn!(
         "Configuration requests systemd credentials, but CREDENTIALS_DIRECTORY is not set. Ensure the service unit uses the LoadCredential= directive. Skipping."
       );
     }
+    return Ok(());
+  };
+  let base_cred_path = PathBuf::from(cred_dir);
+
+  for cred_config in required {
+    let credential_path = base_cred_path.join(&cred_config.credential_name);
+    let key_bytes = fs::read(&credential_path).map_err(|e| ConfigError::IoError {
+      path: credential_path.clone(),
+      source: e,
+    })?;
+    load_credential(cred_config, &credential_path, key_bytes, secret_key_store)?;
   }
 
+  for cred_config in optional {
+    let credential_path = base_cred_path.join(&cred_config.credential_name);
+    match fs::read(&credential_path) {
+      Ok(key_bytes) => load_credential(cred_config, &credential_path, key_bytes, secret_key_store)?,
+      Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+        log::debug!(
+          "[Secrets] Optional systemd credential '{}' is not there. Skipping.",
+          cred_config.credential_name
+        );
+      }
+      Err(e) => {
+        return Err(ConfigError::IoError {
+          path: credential_path,
+          source: e,
+        });
+      }
+    }
+  }
+
+  Ok(())
+}
+
+#[cfg(feature = "secrets_systemd")]
+fn load_credential(
+  cred_config: &SystemdCredential,
+  credential_path: &std::path::Path,
+  mut key_bytes: Vec<u8>,
+  secret_key_store: &mut SecretKeyStore,
+) -> Result<(), ConfigError> {
+  match &cred_config.format {
+    KeyFormat::Raw => {}
+    KeyFormat::Pem => {
+      key_bytes = super::parse_key_file(&key_bytes).map_err(|e| {
+        ConfigError::Message(format!(
+          "Failed to parse PEM credential '{}' from systemd path {:?}: {}",
+          cred_config.credential_name, credential_path, e
+        ))
+      })?;
+    }
+    KeyFormat::PemX25519 => match parse_private_key(&key_bytes) {
+      Ok(parsed_key) => {
+        key_bytes = parsed_key.to_bytes().to_vec();
+      }
+      Err(e) => {
+        return Err(ConfigError::Message(format!(
+          "Failed to parse PEM credential '{}' from systemd path {:?}: {}",
+          cred_config.credential_name, credential_path, e
+        )));
+      }
+    },
+  }
+
+  log::info!(
+    "[Secrets] Loaded systemd credential '{}' as key '{}' (format: {:?})",
+    cred_config.credential_name,
+    cred_config.ref_key_name,
+    cred_config.format
+  );
+  secret_key_store.set_key(&cred_config.ref_key_name, key_bytes);
   Ok(())
 }
 
