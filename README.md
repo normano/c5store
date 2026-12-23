@@ -26,7 +26,7 @@ C5Store provides a central store where applications can retrieve configuration v
     *   Securely handle sensitive values (like API keys or passwords) embedded within configuration.
     *   Secrets are defined using a special key (default: `.c5encval`) containing `["<algorithm>", "<key_name>", "<base64_encrypted_data>"]`.
     *   Secrets are automatically decrypted when configuration is loaded or refreshed.
-    *   Supports pluggable decryption algorithms (built-ins include `base64` decoding and `ecies_x25519`).
+    *   Supports pluggable decryption algorithms (built-ins include `base64` decoding and `ecies_x25519`, plus `xwing`, `mlkem768` and `mlkem1024` in Rust).
     *   Load decryption keys securely from files or environment variables.
 5.  **Change Subscription:** Applications can subscribe to changes for specific configuration keys (or entire branches). Listeners are notified (with optional old/new value details) when values change, allowing for dynamic reconfiguration without restarts.
 6.  **Source Tracking:** Identify the origin of any configuration value (which file, environment variable, or provider set it).

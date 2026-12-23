@@ -40,6 +40,9 @@ A unified store for configuration and secrets, merging files, environment variab
   * [SecretDecryptor](#secretdecryptor)
   * [Base64SecretDecryptor](#base64secretdecryptor)
   * [EciesX25519SecretDecryptor](#eciesx25519secretdecryptor)
+  * [XWingSecretDecryptor](#xwingsecretdecryptor)
+  * [MlKem768SecretDecryptor](#mlkem768secretdecryptor)
+  * [MlKem1024SecretDecryptor](#mlkem1024secretdecryptor)
   * [SystemdCredential](#systemdcredential)
   * [KeyFormat](#keyformat)
   * [load_secret_key_files](#load_secret_key_files)
@@ -339,7 +342,7 @@ Part of `C5StoreOptions`. Implements `Default`. Under `#[cfg(not(feature = "secr
 * `secret_key_env_prefix: Option<String>` (default `Some("C5_SECRETKEY_")`): values must be base64; the name after the prefix is **lowercased** to form the key name. A variable under this prefix is never read as configuration, whether or not keys load from the environment
 * `load_credentials_from_systemd: Vec<SystemdCredential>` (default empty): **accepted and silently ignored without the `secrets_systemd` feature**
 
-No decryptor is registered by default. A config using `base64` or `ecies_x25519` without a `secret_key_store_configure_fn` that registers it decrypts to `Null`.
+No decryptor is registered by default. A config using a bundled one without a `secret_key_store_configure_fn` that registers it decrypts to `Null`.
 
 Keys load in a fixed order: `secret_key_store_configure_fn`, then `secret_keys_path`, then environment variables, then `systemd` credentials. Later sources overwrite earlier ones filed under the same key name.
 
@@ -370,6 +373,28 @@ Base64-decodes the value and ignores the key entirely. For tests and fixtures; i
 ECIES over X25519.
 
 * `fn new(ecies25519: EciesX25519) -> Self`
+* Implements `Default`.
+* A key that is not 32 bytes is `BadKeyPubPriv`.
+
+### XWingSecretDecryptor
+
+HPKE with X-Wing, X25519 beside ML-KEM-768. Registered as `xwing` by convention, the name c5cli writes.
+
+* `struct XWingSecretDecryptor;`
+* The key is the 32-byte seed or the PKCS#8 PEM text.
+* The ciphertext is `ecies_pqc`'s, sealed with `secrets::SEALED_CONTEXT` (`b"c5encval"`) as associated data.
+
+### MlKem768SecretDecryptor
+
+HPKE with ML-KEM-768 alone, `mlkem768` in c5cli. As `XWingSecretDecryptor`, with a 64-byte seed.
+
+* `struct MlKem768SecretDecryptor;`
+
+### MlKem1024SecretDecryptor
+
+HPKE with ML-KEM-1024 alone, `mlkem1024` in c5cli. As `XWingSecretDecryptor`, with a 64-byte seed.
+
+* `struct MlKem1024SecretDecryptor;`
 
 ### SystemdCredential
 
@@ -383,10 +408,13 @@ With the feature on and `CREDENTIALS_DIRECTORY` unset, loading logs a warning an
 
 ### KeyFormat
 
+`#[non_exhaustive]`.
+
 * `Raw` (default): the credential bytes are the key
 * `PemX25519`: the credential is a PEM-encoded X25519 private key; the raw 32 bytes are extracted from it
+* `Pem`: the credential is a PEM-encoded X25519, X-Wing or ML-KEM private key; its raw bytes are extracted from it
 
-Serializes lowercase (`"raw"`, `"pemx25519"`).
+Serializes lowercase (`"raw"`, `"pemx25519"`, `"pem"`).
 
 ### load_secret_key_files
 
@@ -394,7 +422,7 @@ Loads every file in a directory as a key. Called by `create_c5store` when `secre
 
 * `fn load_secret_key_files(secret_keys_path: Option<&PathBuf>, secret_key_store: &mut SecretKeyStore) -> Result<(), ConfigError>`
 
-The key name is the filename with only its **last** extension removed, so `app.c5.key.pem` files a key under `app.c5.key`. Files ending `.pem` are parsed as OpenSSL X25519 private keys and stored as raw bytes; every other file is stored verbatim. Subdirectories, unreadable files, extensionless files and PEM files that fail to parse are logged and skipped. A path that does not exist logs a warning and returns `Ok`. A path that is not a directory returns `ConfigError::Message`.
+The key name is the filename with only its **last** extension removed, so `app.c5.key.pem` files a key under `app.c5.key`. Files ending `.pem` are parsed as X25519, X-Wing or ML-KEM private keys and stored as raw bytes; every other file is stored verbatim. Subdirectories, unreadable files, extensionless files and PEM files that fail to parse are logged and skipped. A path that does not exist logs a warning and returns `Ok`. A path that is not a directory returns `ConfigError::Message`.
 
 ## 7. Serialization
 

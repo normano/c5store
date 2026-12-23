@@ -15,7 +15,7 @@ The process separates responsibilities:
 
 These actions are performed on a secure machine, which could be an administrator's workstation or a dedicated bastion host.
 
-### 1.1. Generate the ECIES Key Pair
+### 1.1. Generate the Key Pair
 
 Use `c5cli` to create the private key that will be protected by `systemd` and the public key for encrypting secrets.
 
@@ -41,7 +41,7 @@ After running this, your `config.yaml` will contain an entry like this:
 ```yaml
 database:
   password.c5encval:
-    - "ecies_x25519"
+    - "xwing"
     - "my_app"  # This name is derived from the public key filename.
     - "VGhlRW5jcnlwdGVkU2VjcmV0..." # This is the encrypted secret.
 ```
@@ -113,9 +113,14 @@ Modify your application's startup code to opt-in to the `systemd` credential fea
 ```rust
 use c5store::{create_c5store, C5StoreOptions};
 use c5store::secrets::systemd::{KeyFormat, SystemdCredential};
+use c5store::secrets::{SecretKeyStore, XWingSecretDecryptor};
 
 // In your application's setup function:
 let mut options = C5StoreOptions::default();
+
+options.secret_opts.secret_key_store_configure_fn = Some(Box::new(|store: &mut SecretKeyStore| {
+  store.set_decryptor("xwing", Box::new(XWingSecretDecryptor));
+}));
 
 options.secret_opts.load_credentials_from_systemd = vec![
   SystemdCredential {
@@ -126,7 +131,7 @@ options.secret_opts.load_credentials_from_systemd = vec![
     ref_key_name: "my_app".to_string(),
     
     // This tells c5store to parse the decrypted PEM content.
-    format: KeyFormat::PemX25519,
+    format: KeyFormat::Pem,
   }
 ];
 
@@ -143,6 +148,6 @@ let (c5store, _mgr) = create_c5store(config_paths, Some(options))?;
 5.  It starts your application.
 6.  Your app initializes `c5store` with the `SystemdCredential` option.
 7.  `c5store` reads the plaintext PEM from `/run/credentials/...`.
-8.  Because `format` is `KeyFormat::PemX25519`, it **parses the PEM** to get the raw 32-byte key.
+8.  Because `format` is `KeyFormat::Pem`, it **parses the PEM** to get the raw key bytes.
 9.  It loads this raw key into its key store under the logical name `"my_app"`.
-10. `c5store` parses `config.yaml`, finds the encrypted secret, and uses the loaded key and the ECIES decryptor to get the plaintext value.
+10. `c5store` parses `config.yaml`, finds the encrypted secret and uses the loaded key and the `xwing` decryptor to get the plaintext value.

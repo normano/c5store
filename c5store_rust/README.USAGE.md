@@ -424,7 +424,7 @@ A secret is a three-element array under a `.c5encval` key: the decryptor name, t
 database:
   host: db.prod.example.com
   password:
-    .c5encval: ["ecies_x25519", "my_app", "gAAAAA...base64..."]
+    .c5encval: ["xwing", "my_app", "AQAAAA...base64..."]
 ```
 
 The store decrypts while it loads and replaces the whole `.c5encval` map with the plaintext bytes, so you read the key that held it and the `.c5encval` key no longer exists:
@@ -438,17 +438,14 @@ Register the decryptors you use, then choose where the keys come from:
 
 ```rust
 use c5store::{create_c5store, C5StoreOptions, SecretOptions};
-use c5store::secrets::{Base64SecretDecryptor, EciesX25519SecretDecryptor, SecretKeyStore};
-use ecies_25519::EciesX25519;
+use c5store::secrets::{Base64SecretDecryptor, EciesX25519SecretDecryptor, SecretKeyStore, XWingSecretDecryptor};
 
 let mut options = C5StoreOptions::default();
 options.secret_opts = SecretOptions {
   secret_key_store_configure_fn: Some(Box::new(|store: &mut SecretKeyStore| {
     store.set_decryptor("base64", Box::new(Base64SecretDecryptor {}));
-    store.set_decryptor(
-      "ecies_x25519",
-      Box::new(EciesX25519SecretDecryptor::new(EciesX25519::new())),
-    );
+    store.set_decryptor("xwing", Box::new(XWingSecretDecryptor));
+    store.set_decryptor("ecies_x25519", Box::new(EciesX25519SecretDecryptor::default()));
   })),
   ..Default::default()
 };
@@ -456,13 +453,27 @@ options.secret_opts = SecretOptions {
 
 A secret whose decryptor or key name is not registered decrypts to `C5DataValue::Null` with an error logged, rather than failing the load. Read it back as `Null` if you need to detect that.
 
-`base64` is not encryption. It is there for tests and fixtures; use `ecies_x25519` for anything real.
+`base64` is not encryption. It is there for tests and fixtures; use `xwing` for anything real.
+
+| Name | Decryptor | Encryption |
+|---|---|---|
+| `xwing` | `XWingSecretDecryptor` | X25519 beside ML-KEM-768, post-quantum. What `c5cli gen kp` makes keys for |
+| `mlkem768` | `MlKem768SecretDecryptor` | ML-KEM-768 alone |
+| `mlkem1024` | `MlKem1024SecretDecryptor` | ML-KEM-1024 alone |
+| `ecies_x25519` | `EciesX25519SecretDecryptor` | X25519 alone |
+
+Each secret names its own algorithm and key, so one config can hold several kinds. To move a secret to a new algorithm, load both keys, register both decryptors and re-encrypt it with c5cli:
+
+```sh
+c5cli encrypt app.yaml my_app_v2.c5.pub.pem database.password --reencrypt \
+  --old-private-key-file config/private_keys/my_app.pem --commit
+```
 
 To change the marker key from `.c5encval`, set `secret_key_path_segment`.
 
 ### Loading keys from a directory
 
-The filename minus its last extension becomes the key name, so `my_app.pem` files a key under `my_app`. Files ending in `.pem` are parsed as OpenSSL X25519 private keys; everything else is taken as raw key bytes.
+The filename minus its last extension becomes the key name, so `my_app.pem` files a key under `my_app`. Files ending in `.pem` are parsed as X25519, X-Wing or ML-KEM private keys; everything else is taken as raw key bytes.
 
 ```rust
 options.secret_opts.secret_keys_path = Some(PathBuf::from("/etc/myapp/keys"));
@@ -515,11 +526,11 @@ use c5store::secrets::systemd::{KeyFormat, SystemdCredential};
 options.secret_opts.load_credentials_from_systemd = vec![SystemdCredential {
   credential_name: "myapp.private.key".to_string(),
   ref_key_name: "my_app".to_string(),
-  format: KeyFormat::PemX25519,
+  format: KeyFormat::Pem,
 }];
 ```
 
-`format` says what the credential holds. `KeyFormat::Raw`, the default, uses the bytes as they arrive. `KeyFormat::PemX25519` parses the PEM text and extracts the raw 32-byte key, which is what you want when you encrypted a `.pem` file as above.
+`format` says what the credential holds. `KeyFormat::Raw`, the default, uses the bytes as they arrive. `KeyFormat::Pem` parses a `.pem` file made by `c5cli gen kp`, whichever algorithm it is for. `KeyFormat::PemX25519` does the same for X25519 keys only.
 
 Two failure modes are worth knowing. Without the `secrets_systemd` feature this list is accepted and then ignored, with no key loaded and no error; check the feature first when secrets decrypt to `Null` in production. And when the feature is on but `CREDENTIALS_DIRECTORY` is unset, meaning the unit has no `LoadCredential=`, the store logs a warning and carries on. A credential that is named but unreadable or unparseable does fail the load.
 

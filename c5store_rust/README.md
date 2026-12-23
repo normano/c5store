@@ -21,7 +21,7 @@ c5store merges all of them into one store. Code reads every value the same way, 
 
 - **Layered files.** YAML files, TOML files and whole directories are read in the order given. A later file's keys win.
 - **Environment overrides.** `C5_DATABASE__HOST=db.example.com` overrides `database.host`. Values are parsed as booleans and numbers where they fit.
-- **Inline secrets.** A value written as `.c5encval: [algorithm, key name, ciphertext]` is decrypted while the store loads. `ecies_x25519` is bundled. Keys can come from a directory, environment variables or systemd credentials.
+- **Inline secrets.** A value written as `.c5encval: [algorithm, key name, ciphertext]` is decrypted while the store loads. `xwing` (post-quantum hybrid), `mlkem768`, `mlkem1024` and `ecies_x25519` are bundled. Keys can come from a directory, environment variables or systemd credentials.
 - **Typed reads.** `get_into::<T>` reads one value as a Rust type. `get_into_struct::<T>` deserializes a whole section with serde.
 - **Value providers.** A section can be filled from another source at load time and refreshed on a timer. `C5FileValueProvider` is built in and can layer its files per environment.
 - **Change subscriptions.** A listener fires when a value at or under a key path changes.
@@ -39,7 +39,7 @@ serde = { version = "1", features = ["derive"] }
 
 | Feature | Default | Enables |
 |---|---|---|
-| `secrets` | yes | Inline `.c5encval` decryption, `SecretOptions`, `SecretKeyStore`, the bundled `base64` and `ecies_x25519` decryptors |
+| `secrets` | yes | Inline `.c5encval` decryption, `SecretOptions`, `SecretKeyStore`, the bundled `base64`, `ecies_x25519`, `xwing`, `mlkem768` and `mlkem1024` decryptors |
 | `secrets_systemd` | no | Reading decryption keys from the `systemd` credential store (Linux) |
 | `toml` | no | Parsing `.toml` config files |
 | `dotenv` | no | Loading a `.env` file before process environment variables are read |

@@ -12,11 +12,14 @@ use ecies_25519::parse_private_key;
 /// Defines the expected format of a key provided by a Systemd credential.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum KeyFormat {
   /// The credential is raw binary data and should be used as-is. This is the default.
   Raw,
   /// The credential is a PEM-encoded X25519 private key that requires parsing.
   PemX25519,
+  /// The credential is a PEM-encoded X25519, X-Wing or ML-KEM private key that requires parsing.
+  Pem,
 }
 
 impl Default for KeyFormat {
@@ -62,6 +65,14 @@ pub(crate) fn load_systemd_credentials(
 
             match &cred_config.format {
               KeyFormat::Raw => {}
+              KeyFormat::Pem => {
+                key_bytes = super::parse_key_file(&key_bytes).map_err(|e| {
+                  ConfigError::Message(format!(
+                    "Failed to parse PEM credential '{}' from systemd path {:?}: {}",
+                    cred_config.credential_name, credential_path, e
+                  ))
+                })?;
+              }
               KeyFormat::PemX25519 => {
                 match parse_private_key(&key_bytes) {
                   Ok(parsed_key) => {
