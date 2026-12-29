@@ -13,7 +13,6 @@ The two crates version independently, so a version heading names each crate and 
 ## [Unreleased]
 
 ### Added
-- c5cli: a committed `encrypt --reencrypt` ends with a note that the old ciphertext stays in git history and how to remove it.
 
 ### Changed
 
@@ -22,9 +21,16 @@ The two crates version independently, so a version heading names each crate and 
 ### Removed
 
 ### Fixed
-- c5cli: `gen kp` writes the private key as `PREFIX.c5.pem`. It wrote `PREFIX.c5.key.pem`, which a c5store key folder files under `PREFIX.c5.key`, while `encrypt` records `PREFIX.c5`, so a secret made with a generated pair did not find its key.
 
 ### Security
+
+## [c5cli 1.4.0] - 2026-12-29
+
+### Added
+- c5cli: a committed `encrypt --reencrypt` ends with a note that the old ciphertext stays in git history and how to remove it.
+
+### Fixed
+- c5cli: `gen kp` writes the private key as `PREFIX.c5.pem`. It wrote `PREFIX.c5.key.pem`, which a c5store key folder files under `PREFIX.c5.key`, while `encrypt` records `PREFIX.c5`, so a secret made with a generated pair did not find its key.
 
 ## [c5_core 3.0.0 / c5cli 1.3.0] - 2026-12-22
 
